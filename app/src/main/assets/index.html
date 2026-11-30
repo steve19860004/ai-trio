@@ -30,7 +30,6 @@
         <li>每張卡按「送到 App」，在那個 App 按送出</li>
         <li>複製 AI 的回答，切回這裡 → 按「放入」</li>
         <li>全部回來後按「整合」，交給一家整理成最終答案</li>
-        <li>按輸入框左邊的 📎 可以附圖片（錯誤碼、銘牌、截圖、現場照片）</li>
       </ol>
       <b>技能</b>：輸入框上方的按鈕（📣 寫臉書貼文、❄️ 冷氣報價說明…）是寫好的流程，點一下填幾個欄位就開始，長按可以修改。做到一半要停，按「📝 交接摘要」存下來，之後用「↩ 接續進度」接著做。
 
@@ -60,10 +59,8 @@
     <button class="mode" data-mode="chatgpt">只問 ChatGPT</button>
     <button class="mode" data-mode="claude">只問 Claude</button>
   </div>
-  <div class="attach-strip hidden" id="attach"></div>
   <div class="input-row">
-    <button id="btnAttach" class="attach-btn" aria-label="附加圖片">📎</button>
-    <textarea id="q" rows="1" placeholder="輸入問題，或按 📎 附圖片…"></textarea>
+    <textarea id="q" rows="1" placeholder="輸入問題…"></textarea>
     <button id="send" class="send">送出</button>
   </div>
 </footer>
