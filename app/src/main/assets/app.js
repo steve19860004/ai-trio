@@ -36,6 +36,7 @@ const DEFAULT_CFG = {
   keys: { gemini: '', openai: '', anthropic: '', openrouter: '' },
   models: Object.assign({}, DEFAULT_MODELS),
   autoGemini: true, saver: false, context: true, synth: 'claude', autoAll: false,
+  aboutMe: '', useAbout: true,
 };
 function loadJSON(k, d) { try { const v = N.getPref(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 let cfg = Object.assign({}, DEFAULT_CFG, loadJSON('cfg', {}));
@@ -300,7 +301,7 @@ async function makePlan(q) {
   if (ROLES[mode]) return singlePlan(q, mode);
   if (!cfg.keys.gemini || cfg.saver) return localPlan(q);
   try {
-    const txt = await callGemini(cfg.models.planner, PLANNER_SYS, `使用者需求：\n${q}`, { json: true });
+    const txt = await callGemini(cfg.models.planner, PLANNER_SYS, (cfg.useAbout && cfg.aboutMe ? `使用者背景（不用寫進提示詞，系統會自動附上）：\n${cfg.aboutMe}\n\n` : '') + `使用者需求：\n${q}`, { json: true });
     return parsePlan(txt);
   } catch (e) {
     const p = localPlan(q); p.note = `指揮官沒回應（${e.message}），先用關鍵字分派`; return p;
@@ -315,8 +316,18 @@ function contextPrefix() {
   const ans = prev.final || prev.tasks.filter(t => t.answer).map(t => t.answer).join('\n\n');
   return `（背景：這是接續先前的問題「${clip(prev.q, 120)}」，當時的結論摘要：${clip(ans.replace(/\s+/g, ' '), 600)}）\n\n`;
 }
+/** 「關於我」：每次送出都帶上，讓三家 AI 一開始就知道你是誰 */
+const ABOUT_SAMPLE = `我是台灣的冷氣師傅（安裝、維修、保養），也會自己做免 Root 的 Android 小工具。
+- 一律用繁體中文、台灣用語回答
+- 寫給客人看的內容要白話、好懂，不要太多專業術語
+- 手機／Android 相關只要免 Root 的方法
+- 我的手機：iQOO 15（陸版）、小米 14 Pro（陸版）`;
+function aboutPrefix() {
+  const a = String(cfg.aboutMe || '').trim();
+  return cfg.useAbout && a ? `【關於我，回答時請參考】\n${a}\n\n【這次的需求】\n` : '';
+}
 function promptFor(run, task) {
-  let p = (run.ctx || '') + task.prompt;
+  let p = aboutPrefix() + (run.ctx || '') + task.prompt;
   if (task.stage === 2) {
     const prior = run.tasks.filter(t => t.stage === 1 && t.answer);
     if (prior.length) p += '\n\n【先前查到／完成的內容，請參考】\n' + prior.map(t => `◆ ${t.title}\n${t.answer}`).join('\n\n');
@@ -328,7 +339,7 @@ function synthPrompt(run) {
   const head = run.mode === 'panel'
     ? '以下是三個不同 AI 對同一個問題的回答。請比較整合：先列出共同結論，再指出彼此不同或可能有錯的地方並判斷哪個較可信，最後給一份完整的最終答案。'
     : '以下是幾個 AI 分工完成的結果。請整合成一份完整、不重複、可以直接使用的最終答案；程式碼要保留完整；如果各部分說法互相矛盾，指出來並判斷哪個較可信。';
-  return `${head}\n用繁體中文（台灣用語）。\n\n【原始需求】\n${run.q}\n\n` +
+  return aboutPrefix() + `${head}\n用繁體中文（台灣用語）。\n\n【原始需求】\n${run.q}\n\n` +
     done.map(t => `【${t.title}】\n${t.answer}`).join('\n\n');
 }
 function needsSynth(run) { return run.tasks.length > 1; }
@@ -464,7 +475,7 @@ function renderRun(run) {
   let h = `<div class="bubble">${esc(run.q)}</div>`;
   if (run.planning) h += `<div class="plan"><span class="spin"></span>指揮官正在分工…</div>`;
   else {
-    h += `<div class="plan"><b>${run.by === 'gemini' ? '🧭 指揮官' : '⚡ 快速分派'}</b>：${esc(run.summary)}${run.ctx ? '<span class="chip">接續上一題</span>' : ''}${run.note ? `<div class="warn">${esc(run.note)}</div>` : ''}</div>`;
+    h += `<div class="plan"><b>${run.by === 'gemini' ? '🧭 指揮官' : '⚡ 快速分派'}</b>：${esc(run.summary)}${run.ctx ? '<span class="chip">接續上一題</span>' : ''}${aboutPrefix() ? '<span class="chip">已附關於我</span>' : ''}${run.note ? `<div class="warn">${esc(run.note)}</div>` : ''}</div>`;
     for (const t of run.tasks) h += taskCard(run, t, stages.size > 1);
     if (needsSynth(run)) h += synthCard(run);
     else if (run.tasks[0] && run.tasks[0].answer) h += `<div class="done-note">✅ 完成。想再聽聽別家意見？切換到「三家會診」再問一次。</div>`;
@@ -565,7 +576,8 @@ const MODEL_IDS = ['planner', 'gemini', 'openai', 'anthropic', 'or_gemini', 'or_
 function fillSettings() {
   for (const k in cfg.keys) $('#k_' + k).value = cfg.keys[k];
   for (const m of MODEL_IDS) $('#m_' + m).value = cfg.models[m];
-  ['autoGemini', 'saver', 'context', 'autoAll'].forEach(o => $('#o_' + o).checked = !!cfg[o]);
+  ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout'].forEach(o => $('#o_' + o).checked = !!cfg[o]);
+  $('#o_aboutMe').value = cfg.aboutMe || '';
   $('#o_synth').value = cfg.synth;
   $('#ver').textContent = 'v' + (N.version() || '');
 }
@@ -573,7 +585,8 @@ function readSettings() {
   for (const k in cfg.keys) cfg.keys[k] = cleanKey($('#k_' + k).value);
   gemModels = null;
   for (const m of MODEL_IDS) cfg.models[m] = $('#m_' + m).value.trim() || DEFAULT_MODELS[m];
-  ['autoGemini', 'saver', 'context', 'autoAll'].forEach(o => cfg[o] = $('#o_' + o).checked);
+  ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout'].forEach(o => cfg[o] = $('#o_' + o).checked);
+  cfg.aboutMe = $('#o_aboutMe').value.trim();
   cfg.synth = $('#o_synth').value;
 }
 async function testKey(p, btn) {
@@ -669,6 +682,11 @@ function init() {
   $$('.test').forEach(b => b.addEventListener('click', () => testKey(b.dataset.p, b)));
   $$('.link').forEach(a => a.addEventListener('click', () => N.openUrl(a.dataset.url)));
   $('#btnFetchModels').addEventListener('click', fetchModels);
+  $('#btnAboutSample').addEventListener('click', () => {
+    const ta = $('#o_aboutMe');
+    if (ta.value.trim() && !confirmTwiceAbout()) return;
+    ta.value = ABOUT_SAMPLE; toast('已填入範例，改成你的內容後按「儲存」');
+  });
   $('#btnResetModels').addEventListener('click', () => { for (const m of MODEL_IDS) $('#m_' + m).value = DEFAULT_MODELS[m]; toast('已恢復，記得按儲存'); });
   $('#clipPut').addEventListener('click', () => {
     const bar = $('#clipBar'), text = bar.dataset.text, target = $('#clipTarget').value;
@@ -684,6 +702,11 @@ function init() {
   // 從歷史回到上次那題
   if (hist[0] && Date.now() - hist[0].t < 6 * 3600e3) { current = hist[0]; current.planning = false; }
   renderAll();
+}
+let _aboutArm = 0;
+function confirmTwiceAbout() {
+  if (Date.now() - _aboutArm < 3000) return true;
+  _aboutArm = Date.now(); toast('會蓋掉目前內容，再按一次確認'); return false;
 }
 let _clearArm = 0;
 function confirmTwice() {

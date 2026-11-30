@@ -80,6 +80,14 @@
     <button class="text-btn" id="btnSave">儲存</button>
   </div>
   <div class="panel-body settings">
+    <h3>關於我</h3>
+    <p class="note">寫一次就好。每次送給 Gemini／ChatGPT／Claude 的提示詞都會自動附上，三家 AI 一開始就知道你是誰、要什麼風格。</p>
+    <div class="key-block">
+      <textarea id="o_aboutMe" class="about-edit" rows="6" placeholder="例：我是台灣的冷氣師傅，回答用繁體中文、台灣用語；寫給客人的要白話…"></textarea>
+      <button class="text-btn" id="btnAboutSample">填入範例</button>
+    </div>
+    <label class="switch-row"><span>送出時附上「關於我」<small>關掉就不附（例如要問跟你無關的問題）</small></span><input type="checkbox" id="o_useAbout"></label>
+
     <h3>指揮官（免費）</h3>
     <p class="note">填 Gemini 免費 API Key，指揮官就能看懂問題、幫每個 AI 寫專屬提示詞。不填就用關鍵字快速分派。Key 只存在這支手機。</p>
     <div class="key-block">
