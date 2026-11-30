@@ -176,3 +176,12 @@ button { font: inherit; cursor: pointer; }
 .h-meta .h-star { margin-left: auto; }
 .h-meta .h-star + .h-del { margin-left: 0; }
 .unit { align-self: center; color: var(--sub); font-size: 14px; }
+
+/* 圓桌討論 */
+.seat-row { display: flex; align-items: center; justify-content: space-between; background: var(--card); border-radius: 12px; padding: 8px 12px; margin-bottom: 6px; }
+.seat-row .mini-check { margin: 0; font-size: 15px; color: var(--text); font-weight: 600; }
+.card.round-card { border-color: #7c5cff; }
+/* 備份 */
+.btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.btn-grid .wide-btn { margin: 0; font-size: 13.5px; }
+.btn-grid .wide-btn.ghost { margin-top: 0; }

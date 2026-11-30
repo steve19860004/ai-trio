@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private String pendingShare = null;
     private String pendingAction = null;
+    private String pendingExport = null;
+    private static final int REQ_EXPORT = 21, REQ_IMPORT = 22;
     static final String EXTRA_ACTION = "tw.local.aitrio.ACTION";
     private boolean pageReady = false;
 
@@ -141,6 +143,41 @@ public class MainActivity extends Activity {
             final String a = pendingAction;
             pendingAction = null;
             web.evaluateJavascript("window.onLaunchAction && window.onLaunchAction(" + JSONObject.quote(a) + ")", null);
+        }
+    }
+
+    // ---------- 備份檔（用系統的「存檔／選檔」畫面，不需要儲存權限） ----------
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_EXPORT) {
+            final String text = pendingExport;
+            pendingExport = null;
+            if (res != RESULT_OK || data == null || data.getData() == null || text == null) return;
+            final Uri u = data.getData();
+            pool.execute(() -> {
+                boolean ok = false;
+                try (OutputStream os = getContentResolver().openOutputStream(u, "wt")) {
+                    os.write(text.getBytes(StandardCharsets.UTF_8));
+                    ok = true;
+                } catch (Exception ignored) {
+                }
+                final boolean fok = ok;
+                runOnUiThread(() -> Toast.makeText(this, fok ? "備份已儲存" : "儲存失敗，請換個位置再試", Toast.LENGTH_LONG).show());
+            });
+        } else if (req == REQ_IMPORT) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            final Uri u = data.getData();
+            pool.execute(() -> {
+                String text;
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    text = readAll(in);
+                } catch (Exception e) {
+                    text = "";
+                }
+                final String js = "window.onBackupFile && window.onBackupFile(" + JSONObject.quote(text) + ")";
+                web.post(() -> web.evaluateJavascript(js, null));
+            });
         }
     }
 
@@ -379,6 +416,37 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public void exportFile(String name, String text) {
+            runOnUiThread(() -> {
+                try {
+                    pendingExport = text;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, REQ_EXPORT);
+                } catch (Exception e) {
+                    pendingExport = null;
+                    Toast.makeText(MainActivity.this, "打不開存檔畫面，改用「複製備份」", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void importFile() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_IMPORT);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "打不開選檔畫面，改用「貼上備份」", Toast.LENGTH_LONG).show();
+                }
+            });
         }
 
         @JavascriptInterface

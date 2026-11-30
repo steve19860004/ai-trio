@@ -30,6 +30,7 @@
         <li>每張卡按「送到 App」，在那個 App 按送出</li>
         <li>複製 AI 的回答，切回這裡 → 按「放入」</li>
         <li>全部回來後按「整合」，交給一家整理成最終答案</li>
+        <li>重要問題選「圓桌討論」：三家各有立場，一輪一輪互相回應</li>
       </ol>
       <b>技能</b>：輸入框上方的按鈕（📣 寫臉書貼文、❄️ 冷氣報價說明…）是寫好的流程，點一下填幾個欄位就開始，長按可以修改。做到一半要停，按「📝 交接摘要」存下來，之後用「↩ 接續進度」接著做。
 
@@ -55,6 +56,7 @@
   <div class="modes" id="modes">
     <button class="mode active" data-mode="auto">自動分工</button>
     <button class="mode" data-mode="panel">三家會診</button>
+    <button class="mode" data-mode="round">圓桌討論</button>
     <button class="mode" data-mode="gemini">只問 Gemini</button>
     <button class="mode" data-mode="chatgpt">只問 ChatGPT</button>
     <button class="mode" data-mode="claude">只問 Claude</button>
@@ -178,6 +180,16 @@
     <button class="wide-btn ghost" id="btnResetModels">模型恢復預設值</button>
     <datalist id="dl_gemini"></datalist><datalist id="dl_openai"></datalist>
     <datalist id="dl_anthropic"></datalist><datalist id="dl_openrouter"></datalist>
+
+    <h3>備份與還原</h3>
+    <p class="note">重裝 App 或換手機前先備份：設定、關於我、技能、歷史紀錄都會存進去。</p>
+    <label class="switch-row"><span>備份包含 API Key<small>備份檔請自己保管好，不要分享給別人</small></span><input type="checkbox" id="o_bkKeys"></label>
+    <div class="btn-grid">
+      <button class="wide-btn" id="btnBackupSave">💾 儲存備份檔</button>
+      <button class="wide-btn ghost" id="btnBackupCopy">📋 複製備份</button>
+      <button class="wide-btn ghost" id="btnRestoreFile">📂 選備份檔還原</button>
+      <button class="wide-btn ghost" id="btnRestorePaste">📥 貼上備份還原</button>
+    </div>
 
     <h3>關於</h3>
     <p class="note">三 AI 協同 <span id="ver"></span>｜免 Root、開源 GPLv3<br>github.com/steve19860004/ai-trio</p>
