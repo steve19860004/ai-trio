@@ -23,8 +23,26 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Restore signing key from Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::缺少 Secrets：請到 Settings → Secrets and variables → Actions 新增 KEYSTORE_B64 與 KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > app/release.jks
+          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASSWORD" > /dev/null
+
       - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f app/release.jks
 
       - name: Read version
         id: ver

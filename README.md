@@ -27,7 +27,7 @@
 ## 開發
 - 套件：`tw.local.aitrio`，Java + WebView（介面在 `app/src/main/assets/`）
 - GitHub Actions 自動編譯並發佈 Releases
-- 簽章金鑰 `app/release.jks` 放在 repo 內，確保每版都能覆蓋安裝
+- 簽署金鑰不放在 repo，存在 GitHub Secrets（KEYSTORE_B64、KEYSTORE_PASSWORD），由 Actions 還原後簽署
 
 ## 授權
 GPLv3

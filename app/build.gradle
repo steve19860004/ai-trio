@@ -10,25 +10,27 @@ android {
         applicationId "tw.local.aitrio"
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.0.3"
     }
 
+    // 簽署金鑰不放在 repo：由 GitHub Actions 從 Secrets 還原到 app/release.jks
+    def ksFile = file('release.jks')
+    def ksPass = System.getenv('KEYSTORE_PASSWORD')
     signingConfigs {
         release {
-            storeFile file('release.jks')
-            storePassword 'aitrio2026'
-            keyAlias 'aitrio'
-            keyPassword 'aitrio2026'
+            if (ksFile.exists() && ksPass) {
+                storeFile ksFile
+                storePassword ksPass
+                keyAlias 'aitrio'
+                keyPassword ksPass
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
-        }
-        debug {
             signingConfig signingConfigs.release
         }
     }
