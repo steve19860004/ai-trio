@@ -176,3 +176,15 @@ button { font: inherit; cursor: pointer; }
 .h-meta .h-star { margin-left: auto; }
 .h-meta .h-star + .h-del { margin-left: 0; }
 .unit { align-self: center; color: var(--sub); font-size: 14px; }
+
+/* 圖片 */
+.attach-btn { border: 1px solid var(--line); background: #f7f8fb; border-radius: 14px; width: 44px; height: 44px; font-size: 20px; flex: none; }
+.attach-btn.has { background: #eef2ff; border-color: #c9d3f5; }
+.attach-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px; }
+.att { position: relative; flex: none; }
+.att img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.att button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(20,24,36,.85); color: #fff; font-size: 12px; line-height: 22px; padding: 0; }
+.b-imgs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.b-imgs img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.chip.img-toggle { border: 0; margin-left: 0; }
+.chip.img-toggle.on { background: #e3ecff; color: var(--accent); }

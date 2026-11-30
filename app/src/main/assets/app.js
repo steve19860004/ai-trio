@@ -13,6 +13,8 @@ const N = window.Native || {
   copy(t) { this._clip = t; }, toast(t) { console.log('toast', t); }, share(t) {}, openUrl(u) { console.log('open', u); },
   sendToApp(pkg, t, w) { this._clip = t; this._sent = { pkg, t }; return 'shared'; },
   isInstalled() { return true; }, readClipboard() { return this._clip || ''; }, version() { return 'dev'; },
+  pickImages() {}, takePhoto() {}, imageBase64() { return ''; }, cleanImages() {},
+  sendToAppImages(pkg, t, ids) { this._clip = t; this._sentImg = { pkg, t, ids }; return 'shared'; },
 };
 
 // ---------- 角色 ----------
@@ -180,8 +182,12 @@ async function autoFixGeminiModel(bad) {
     saveCfg(); return m;
   } catch (e) { return ''; }
 }
-async function callGemini(model, system, prompt, { search = false, json = false } = {}) {
-  const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
+/** 圖片 id → base64（從手機讀出來） */
+function imgData(ids) { return (ids || []).map(id => N.imageBase64(id)).filter(Boolean); }
+async function callGemini(model, system, prompt, { search = false, json = false, images = [] } = {}) {
+  const parts = imgData(images).map(d => ({ inline_data: { mime_type: 'image/jpeg', data: d } }));
+  parts.push({ text: prompt });
+  const body = { contents: [{ role: 'user', parts }] };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (search) body.tools = [{ google_search: {} }];
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
@@ -205,11 +211,12 @@ async function callGemini(model, system, prompt, { search = false, json = false 
   const src = chunks.filter(x => x.web).map(x => `- [${x.web.title || '來源'}](${x.web.uri})`);
   return src.length ? `${text}\n\n**來源**\n${src.slice(0, 8).join('\n')}` : text;
 }
-async function callOpenAICompat(provider, model, system, prompt) {
+async function callOpenAICompat(provider, model, system, prompt, images = []) {
   const url = provider === 'openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.keys[provider] };
   if (provider === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/steve19860004/ai-trio'; headers['X-Title'] = 'AI Trio'; }
-  const messages = []; if (system) messages.push({ role: 'system', content: system }); messages.push({ role: 'user', content: prompt });
+  const messages = []; if (system) messages.push({ role: 'system', content: system }); const imgs = imgData(images);
+  messages.push({ role: 'user', content: imgs.length ? [{ type: 'text', text: prompt }, ...imgs.map(d => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } }))] : prompt });
   const r = await http('POST', url, headers, { model, messages });
   if (r.status !== 200) throw apiError(provider, r);
   const j = JSON.parse(r.body);
@@ -217,9 +224,11 @@ async function callOpenAICompat(provider, model, system, prompt) {
   if (!m) throw new Error('沒有回應內容');
   return typeof m.content === 'string' ? m.content : (m.content || []).map(x => x.text || '').join('');
 }
-async function callAnthropic(model, system, prompt) {
+async function callAnthropic(model, system, prompt, images = []) {
   const headers = { 'Content-Type': 'application/json', 'x-api-key': cfg.keys.anthropic, 'anthropic-version': '2023-06-01' };
-  const body = { model, max_tokens: 8000, messages: [{ role: 'user', content: prompt }] };
+  const imgs = imgData(images);
+  const content = imgs.length ? [...imgs.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })), { type: 'text', text: prompt }] : prompt;
+  const body = { model, max_tokens: 8000, messages: [{ role: 'user', content }] };
   if (system) body.system = system;
   const r = await http('POST', 'https://api.anthropic.com/v1/messages', headers, body);
   if (r.status !== 200) throw apiError('anthropic', r);
@@ -237,9 +246,10 @@ function apiFor(role) {
 async function runApi(role, prompt, opts = {}) {
   const a = apiFor(role); if (!a) throw new Error('這個角色沒有設定 API Key');
   const sys = '你是協助台灣使用者的助理，一律用繁體中文回答。';
-  if (a.provider === 'gemini') return callGemini(a.model, sys, prompt, { search: role === 'gemini' && opts.search !== false });
-  if (a.provider === 'anthropic') return callAnthropic(a.model, sys, prompt);
-  return callOpenAICompat(a.provider, a.model, sys, prompt);
+  const images = opts.images || [];
+  if (a.provider === 'gemini') return callGemini(a.model, sys, prompt, { search: role === 'gemini' && opts.search !== false, images });
+  if (a.provider === 'anthropic') return callAnthropic(a.model, sys, prompt, images);
+  return callOpenAICompat(a.provider, a.model, sys, prompt, images);
 }
 
 // ---------- 指揮官 ----------
@@ -253,15 +263,16 @@ const PLANNER_SYS = `你是「派工指揮官」，把使用者的需求拆給�
 2. 需要用到前一步結果的任務設 stage 2（系統會自動把 stage 1 的回答附在它的提示詞後面），其他設 stage 1。
 3. prompt 用繁體中文，具體寫出要做什麼、輸出格式、注意事項；不要提到其他 AI 或「分工」。
 4. 使用者在台灣，涉及法規、價格、補助時以台灣為準。
+5. 使用者有附圖片時，你也看得到。需要看圖的任務設 "image": true（系統會把圖片一起送給那個 AI），不需要的設 false；提示詞裡用「附上的圖片」稱呼它。
 只輸出 JSON，格式：
-{"summary":"一句話說明怎麼分工","tasks":[{"role":"gemini","title":"6到12字標題","stage":1,"prompt":"給該 AI 的完整提示詞"}]}`;
+{"summary":"一句話說明怎麼分工","tasks":[{"role":"gemini","title":"6到12字標題","stage":1,"image":false,"prompt":"給該 AI 的完整提示詞"}]}`;
 
 const KW = {
   search: /最新|今年|明年|目前|現在|最近|價格|多少錢|行情|新聞|補助|規定|法規|政策|查一下|查詢|幫我查|哪裡買|評價|推薦.*(店|品牌|型號)|比較.*(價|款)|20\d\d|地圖|附近|營業時間|YouTube|影片/i,
   code: /程式|程式碼|code|python|javascript|\bjs\b|apk|\bapp\b|bug|除錯|報錯|錯誤訊息|腳本|script|公式|excel|vba|html|css|java|kotlin|sql|api|github|自動化|爬蟲|網頁製作|架站/i,
   write: /貼文|文案|廣告|標題|寫一封|寫信|回覆客人|slogan|口號|介紹文|故事|改寫|潤飾|行銷|宣傳|DM|影片腳本|自我介紹|祝賀|賀詞/i,
 };
-function localPlan(q) {
+function localPlan(q, nImg = 0) {
   const s = KW.search.test(q), c = KW.code.test(q), w = KW.write.test(q);
   const tasks = [];
   if (s) tasks.push({ role: 'gemini', title: '查最新資料', stage: 1,
@@ -271,8 +282,9 @@ function localPlan(q) {
   if (w) tasks.push({ role: 'chatgpt', title: '文案／說明撰寫', stage: s ? 2 : 1,
     prompt: `請負責以下需求的文字撰寫：口語、好懂、吸引人、可以直接使用，用繁體中文（台灣用語）。\n\n需求：${q}` });
   if (!tasks.length) {
-    tasks.push({ role: 'chatgpt', title: '回答問題', stage: 1, prompt: `${q}\n\n請用繁體中文（台灣用語）、白話回答。` });
-    return { summary: '一般問題，交給 ChatGPT 回答', tasks, by: 'local' };
+    const role = nImg ? 'gemini' : 'chatgpt';
+    tasks.push({ role, title: nImg ? '看圖回答' : '回答問題', stage: 1, prompt: `${q}${nImg ? '\n\n（請參考附上的圖片）' : ''}\n\n請用繁體中文（台灣用語）、白話回答。` });
+    return { summary: nImg ? '有附圖片，交給 Gemini 看圖回答' : '一般問題，交給 ChatGPT 回答', tasks, by: 'local' };
   }
   const names = tasks.map(t => ROLES[t.role].name).join('、');
   return { summary: tasks.length === 1 ? `交給 ${names}` : `拆成 ${tasks.length} 項：${names}`, tasks, by: 'local' };
@@ -293,20 +305,21 @@ function parsePlan(text) {
   const j = JSON.parse(s.slice(a, b + 1));
   const seen = new Set();
   const tasks = (j.tasks || []).filter(t => t && ROLES[t.role] && t.prompt && !seen.has(t.role) && seen.add(t.role))
-    .slice(0, 3).map(t => ({ role: t.role, title: clip(t.title || '工作', 16), stage: t.stage === 2 ? 2 : 1, prompt: String(t.prompt) }));
+    .slice(0, 3).map(t => ({ role: t.role, title: clip(t.title || '工作', 16), stage: t.stage === 2 ? 2 : 1, prompt: String(t.prompt), img: t.image !== false }));
   if (!tasks.length) throw new Error('指揮官沒有派出任何工作');
   if (!tasks.some(t => t.stage === 1)) tasks.forEach(t => t.stage = 1);
   return { summary: j.summary || `拆成 ${tasks.length} 項`, tasks, by: 'gemini' };
 }
-async function makePlan(q) {
+async function makePlan(q, images = []) {
   if (mode === 'panel') return panelPlan(q);
   if (ROLES[mode]) return singlePlan(q, mode);
-  if (!cfg.keys.gemini || cfg.saver) return localPlan(q);
+  if (!cfg.keys.gemini || cfg.saver) return localPlan(q, images.length);
   try {
-    const txt = await callGemini(cfg.models.planner, PLANNER_SYS, (cfg.useAbout && cfg.aboutMe ? `使用者背景（不用寫進提示詞，系統會自動附上）：\n${cfg.aboutMe}\n\n` : '') + `使用者需求：\n${q}`, { json: true });
+    const txt = await callGemini(cfg.models.planner, PLANNER_SYS, (cfg.useAbout && cfg.aboutMe ? `使用者背景（不用寫進提示詞，系統會自動附上）：\n${cfg.aboutMe}\n\n` : '') +
+      (images.length ? `（使用者附了 ${images.length} 張圖片，如上）\n` : '') + `使用者需求：\n${q}`, { json: true, images });
     return parsePlan(txt);
   } catch (e) {
-    const p = localPlan(q); p.note = `指揮官沒回應（${e.message}），先用關鍵字分派`; return p;
+    const p = localPlan(q, images.length); p.note = `指揮官沒回應（${e.message}），先用關鍵字分派`; return p;
   }
 }
 
@@ -352,18 +365,21 @@ function synthPrompt(run) {
 function needsSynth(run) { return run.tasks.length > 1 && !run.noSynth; }
 
 async function ask(q, opts = {}) {
-  q = q.trim(); if (!q) return;
+  q = q.trim();
+  const images = takeAttached();
+  if (!q && images.length) q = '請看附上的圖片，說明你看到什麼、重點是什麼。';
+  if (!q) return;
   $('#welcome') && $('#welcome').classList.add('hidden');
-  const run = { id: uid(), t: Date.now(), q, mode, tasks: [], final: '', summary: '', planning: true };
+  const run = { id: uid(), t: Date.now(), q, mode, tasks: [], final: '', summary: '', planning: true, images };
   run.ctx = opts.ctx != null ? opts.ctx : contextPrefix();
   if (opts.resumed) run.resumed = true;
   current = run;
   hist.unshift(run); saveHistory();
   renderAll();
-  const plan = await makePlan(opts.ctx ? `${q}\n\n（以下是上次的交接摘要，系統會自動附在每個提示詞前面，你只要依「待辦」分工）\n${opts.ctx}` : q);
+  const plan = await makePlan(opts.ctx ? `${q}\n\n（以下是上次的交接摘要，系統會自動附在每個提示詞前面，你只要依「待辦」分工）\n${opts.ctx}` : q, runImgIds(run));
   run.planning = false;
   run.summary = plan.summary; run.by = plan.by; run.note = plan.note || '';
-  run.tasks = plan.tasks.map(t => Object.assign({ id: uid(), status: 'idle', answer: '', via: '', err: '' }, t));
+  run.tasks = plan.tasks.map(t => Object.assign({ id: uid(), status: 'idle', answer: '', via: '', err: '' }, t, { img: images.length > 0 && t.img !== false }));
   saveHistory(); renderAll();
   autoRun(run);
 }
@@ -383,7 +399,7 @@ function autoRun(run) {
 async function runTaskApi(run, t) {
   t.status = 'running'; t.err = ''; renderRun(run);
   try {
-    const ans = await runApi(t.role, promptFor(run, t));
+    const ans = await runApi(t.role, promptFor(run, t), { images: taskImgs(run, t) });
     t.answer = ans; t.status = 'done'; t.via = ROLES[t.role].name + ' API';
   } catch (e) {
     t.status = 'idle'; t.err = e.message;
@@ -393,6 +409,17 @@ async function runTaskApi(run, t) {
 function sendTask(run, t) {
   const r = ROLES[t.role], p = promptFor(run, t);
   if (!earlierDone(run, t)) toast('提醒：前面的步驟還沒全部回來，這次送出不會附上那些結果', 3500);
+  const imgs = taskImgs(run, t);
+  if (imgs.length) {
+    const res = N.sendToAppImages(r.pkg, p, JSON.stringify(imgs));
+    lastClipHandled = p;
+    if (res === 'shared') {
+      t.status = 'sent'; t.via = r.name + ' App'; saveHistory(); renderRun(run);
+      toast(`已把 ${imgs.length} 張圖片送到 ${r.name}。提示詞已複製，輸入框如果是空的，長按「貼上」再送出`, 5000);
+      return;
+    }
+    toast(`${r.name} 不接受分享圖片，改成只送文字；圖片請在 ${r.name} 裡用「＋」從相簿附上`, 5000);
+  }
   const how = N.sendToApp(r.pkg, p, webUrl(t.role, p));
   lastClipHandled = p;
   t.status = 'sent'; t.via = r.name + ' App'; saveHistory(); renderRun(run);
@@ -481,7 +508,7 @@ function renderAll() {
 function renderRun(run) {
   const el = document.getElementById('run_' + run.id); if (!el) return;
   const stages = new Set(run.tasks.map(t => t.stage));
-  let h = `<div class="bubble">${esc(run.q)}</div>`;
+  let h = `<div class="bubble">${(run.images || []).length ? `<div class="b-imgs">${run.images.map(i => `<img src="${esc(i.thumb)}">`).join('')}</div>` : ''}${esc(run.q)}</div>`;
   if (run.planning) h += `<div class="plan"><span class="spin"></span>指揮官正在分工…</div>`;
   else {
     h += `<div class="plan"><b>${run.by === 'gemini' ? '🧭 指揮官' : run.by === 'skill' ? '🧩 技能' : '⚡ 快速分派'}</b>：${esc(run.summary)}${run.resumed ? '<span class="chip">接續進度</span>' : run.ctx ? '<span class="chip">接續上一題</span>' : ''}${aboutPrefix(run) ? '<span class="chip">已附關於我</span>' : ''}${run.note ? `<div class="warn">${esc(run.note)}</div>` : ''}</div>`;
@@ -501,6 +528,7 @@ function taskCard(run, t, showStage) {
       <select class="role-sel" title="換人做">${ROLE_KEYS.map(k => `<option value="${k}" ${k === t.role ? 'selected' : ''}>${ROLES[k].emoji} ${ROLES[k].name}</option>`).join('')}</select>
       <span class="task-title">${esc(t.title)}</span>
       ${showStage ? `<span class="chip">第 ${t.stage} 步</span>` : ''}
+      ${(run.images || []).length ? `<button class="chip img-toggle ${t.img ? 'on' : ''}" title="這一步要不要附圖片">🖼 ${t.img ? '附圖' : '不附圖'}</button>` : ''}
       <span class="status s-${t.status}">${t.status === 'running' ? '<span class="spin"></span>' : ''}${STATUS[t.status]}</span>
     </div>
     ${waitPrev && !t.answer ? '<div class="hint">建議等前面的步驟回來再送，會自動附上它們的結果</div>' : ''}
@@ -538,6 +566,7 @@ function bindRun(run, el) {
     const ta = $('.prompt-edit', card);
     ta.addEventListener('input', () => { t.prompt = ta.value; saveHistory(); });
     $('.role-sel', card).addEventListener('change', e => { t.role = e.target.value; saveHistory(); renderRun(run); });
+    const it = $('.img-toggle', card); if (it) it.addEventListener('click', () => { t.img = !t.img; saveHistory(); renderRun(run); });
     $('.act-send', card).addEventListener('click', () => sendTask(run, t));
     $('.act-paste', card).addEventListener('click', () => {
       const txt = (N.readClipboard() || '').trim();
@@ -749,15 +778,17 @@ function stepStages(steps) {
 }
 function runSkill(sk, values) {
   const stages = stepStages(sk.steps);
+  const images = takeAttached();
   const vars = skillVars(sk);
   const filled = vars.map(v => `${v.name}：${(values[v.name] || v.def || '').trim()}`).filter(x => !/：$/.test(x));
   const run = {
     id: uid(), t: Date.now(), mode: 'skill', by: 'skill', planning: false, final: '',
     q: `${sk.icon || '🧩'} ${sk.name}` + (filled.length ? '\n' + filled.join('\n') : ''),
     summary: sk.desc || `技能「${sk.name}」`, ctx: '',
-    skill: { id: sk.id, name: sk.name, icon: sk.icon }, noSynth: !sk.synth, noAbout: sk.about === false,
+    skill: { id: sk.id, name: sk.name, icon: sk.icon }, noSynth: !sk.synth, noAbout: sk.about === false, images,
     tasks: sk.steps.map((s, i) => ({ id: uid(), role: ROLES[s.role] ? s.role : 'chatgpt', title: s.title || `第 ${i + 1} 步`, stage: stages[i],
-      prompt: fillVars(s.prompt, values), status: 'idle', answer: '', via: '', err: '' })),
+      prompt: fillVars(s.prompt, values) + (images.length && i === 0 ? '\n\n（請參考附上的圖片）' : ''), img: images.length > 0,
+      status: 'idle', answer: '', via: '', err: '' })),
   };
   current = run; hist.unshift(run); saveHistory(); renderAll(); autoRun(run);
   $('#feed').scrollTop = 0;
@@ -777,11 +808,13 @@ function openSkillForm(sk, prefill) {
   const vars = skillVars(sk);
   const typed = $('#q').value.trim();
   const first = prefill != null ? prefill : typed;
-  if (!vars.length) { runSkill(sk, {}); return; }
+  if (!vars.length && !attached.length) { runSkill(sk, {}); return; }
   const html = `<div class="note">${esc(sk.desc || '')}</div>` + vars.map((v, i) => `
     <label class="f-label">${esc(v.name)}${v.def ? `<small>（不填 = ${esc(v.def)}）</small>` : ''}</label>
     <textarea class="f-input" data-var="${esc(v.name)}" rows="${i === 0 ? 3 : 2}">${i === 0 && first ? esc(first) : ''}</textarea>`).join('') +
-    `<div class="btns"><button class="btn primary" id="skGo">開始</button><button class="btn" id="skEdit">編輯技能</button></div>`;
+    `<div class="f-label">圖片（可不附）</div><div class="attach-strip hidden" id="skAttach"></div>
+    <div class="btns"><button class="btn" id="skPick">🖼 相簿</button><button class="btn" id="skCam">📷 拍照</button></div>
+    <div class="btns"><button class="btn primary" id="skGo">開始</button><button class="btn" id="skEdit">編輯技能</button></div>`;
   openSheet(`${sk.icon || '🧩'} ${sk.name}`, html, body => {
     const f = $('.f-input', body); if (f) setTimeout(() => f.focus(), 50);
     $('#skGo', body).addEventListener('click', () => {
@@ -792,6 +825,9 @@ function openSkillForm(sk, prefill) {
       runSkill(sk, values);
     });
     $('#skEdit', body).addEventListener('click', () => { closeSheet(); openSkillEditor(sk.id); });
+    $('#skPick', body).addEventListener('click', pickImages);
+    $('#skCam', body).addEventListener('click', takePhoto);
+    renderAttach();
   });
 }
 
@@ -986,6 +1022,7 @@ function handoffText(run) {
   L.push('【三AI協同 交接摘要】');
   L.push(`時間：${fmtTime(run.t)}`);
   L.push(`題目／技能：${run.q.replace(/\n/g, '；')}`);
+  if ((run.images || []).length) L.push(`附圖：${run.images.length} 張（接手時請另外附上圖片）`);
   L.push(`進度：已完成 ${done.length}/${run.tasks.length} 項` + (needsSynth(run) ? (run.final ? '，已整合' : '，尚未整合') : ''));
   if (run.final) { L.push('', '■ 最終答案', clip(run.final, 3000)); }
   else if (done.length) {
@@ -1057,7 +1094,7 @@ function openReview(run, t) {
       const role = b.dataset.r, maxStage = Math.max(...run.tasks.map(x => x.stage));
       run.tasks.push({ id: uid(), role, title: clip('審查：' + t.title, 16), stage: maxStage + 1, noPrev: true, reviewOf: t.id,
         prompt: `請擔任嚴格的審查者，檢查下面這份回答：找出錯誤、遺漏、過時或不適用台灣的地方，逐點列出並說明理由，最後給一份修正後的完整版本。\n\n【當初的需求】\n${clip(t.prompt, 1500)}\n\n【要審查的回答】\n${t.answer}`,
-        status: 'idle', answer: '', via: '', err: '' });
+        img: (run.images || []).length > 0 && !!t.img, status: 'idle', answer: '', via: '', err: '' });
       run.final = ''; saveHistory(); closeSheet(); renderRun(run); autoRun(run);
       toast(`已新增審查卡，按「送到 ${ROLES[role].name}」`);
       const cards = $$('.card[data-id]'); if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1128,6 +1165,59 @@ function initSkills() {
   $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 }
 
+// ---------- 圖片 ----------
+const MAX_IMG = 4;
+let attached = []; // 還沒送出的圖片 [{id, thumb}]
+function runImgIds(run) { return (run.images || []).map(i => i.id); }
+function taskImgs(run, t) { return t.img ? runImgIds(run) : []; }
+/** 取出目前附加的圖片（送出時呼叫） */
+function takeAttached() { const a = attached; attached = []; renderAttach(); return a; }
+function renderAttach() {
+  const html = attached.map((a, i) => `<div class="att"><img src="${esc(a.thumb)}"><button data-i="${i}">✕</button></div>`).join('');
+  for (const box of [$('#attach'), $('#skAttach')]) {
+    if (!box) continue;
+    box.innerHTML = html; box.classList.toggle('hidden', !attached.length);
+    $$('button', box).forEach(b => b.addEventListener('click', () => { attached.splice(+b.dataset.i, 1); renderAttach(); }));
+  }
+  const btn = $('#btnAttach'); if (btn) btn.classList.toggle('has', attached.length > 0);
+}
+function pickImages() {
+  if (attached.length >= MAX_IMG) return toast(`最多附 ${MAX_IMG} 張圖片`);
+  N.pickImages(MAX_IMG - attached.length);
+}
+function takePhoto() {
+  if (attached.length >= MAX_IMG) return toast(`最多附 ${MAX_IMG} 張圖片`);
+  N.takePhoto();
+}
+function openAttachMenu() {
+  openSheet('附加圖片', `<div class="note">可以附錯誤碼、銘牌、截圖、現場照片，最多 ${MAX_IMG} 張。送到 App 時會一起帶過去；Gemini 指揮官和 API 也看得到。</div>
+    <div class="btns col"><button class="btn primary" id="amPick">🖼 從相簿選</button><button class="btn" id="amCam">📷 拍照</button>
+    ${attached.length ? '<button class="btn" id="amClear">🗑 移除已附加的圖片</button>' : ''}</div>`, body => {
+    $('#amPick', body).addEventListener('click', () => { closeSheet(); pickImages(); });
+    $('#amCam', body).addEventListener('click', () => { closeSheet(); takePhoto(); });
+    const c = $('#amClear', body); if (c) c.addEventListener('click', () => { attached = []; renderAttach(); closeSheet(); });
+  });
+}
+/** 原生端選好／拍好／分享進來的圖片 */
+window.onImagesPicked = res => {
+  const imgs = (res && res.images) || [];
+  if (!imgs.length) { if (res && res.from !== 'camera') toast('讀不到這張圖片，換一張試試'); return; }
+  const room = MAX_IMG - attached.length;
+  attached = attached.concat(imgs.slice(0, Math.max(0, room)));
+  renderAttach();
+  if (imgs.length > room) toast(`最多 ${MAX_IMG} 張，多的沒有加入`);
+  if (res.from === 'share') {
+    closePanels();
+    if (res.text) { const q = $('#q'); q.value = res.text; autosize(q); }
+    toast(`已附加 ${Math.min(imgs.length, room)} 張圖片，輸入問題後送出，或點上方技能`, 4000);
+  }
+};
+function cleanUnusedImages() {
+  const keep = new Set(attached.map(a => a.id));
+  hist.forEach(h => (h.images || []).forEach(i => keep.add(i.id)));
+  try { N.cleanImages(JSON.stringify([...keep])); } catch (e) {}
+}
+
 // ---------- 面板 / 返回鍵 ----------
 function openPanel(id) { $('#' + id).classList.remove('hidden'); }
 function closePanels() { $$('.panel').forEach(p => p.classList.add('hidden')); }
@@ -1156,6 +1246,8 @@ function init() {
   $('#histSearch').addEventListener('input', renderHistory);
   $('#histStar').addEventListener('click', () => { histStarOnly = !histStarOnly; renderHistory(); });
   initSkills();
+  $('#btnAttach').addEventListener('click', openAttachMenu);
+  cleanUnusedImages();
   $('#btnSettings').addEventListener('click', () => { fillSettings(); openPanel('settingsPanel'); });
   $$('[data-close]').forEach(b => b.addEventListener('click', closePanels));
   $('#btnSave').addEventListener('click', () => { readSettings(); saveCfg(); closePanels(); renderAll(); toast('已儲存'); });
