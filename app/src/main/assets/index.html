@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>三 AI 協同</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn" id="btnHistory" aria-label="歷史紀錄">☰</button>
+  <div class="title">三 AI 協同</div>
+  <button class="icon-btn" id="btnNew" aria-label="新問題">＋</button>
+  <button class="icon-btn" id="btnSettings" aria-label="設定">⚙</button>
+</header>
+
+<main id="feed">
+  <section id="welcome" class="welcome">
+    <h2>問一次，三個 AI 分工做</h2>
+    <p>指揮官先把問題拆開、幫每個 AI 寫好提示詞，你點一下就送進你已訂閱的 App。<br>不用另外付 API 費用。</p>
+    <div class="role-row">
+      <div class="role-tag r-gemini">🔍 Gemini<small>查最新資訊、Google 相關、附來源</small></div>
+      <div class="role-tag r-chatgpt">💡 ChatGPT<small>創意、文案、口語說明、第二意見</small></div>
+      <div class="role-tag r-claude">🛠 Claude<small>寫程式、除錯、長文、嚴謹推理</small></div>
+    </div>
+    <div class="howto">
+      <b>用法</b>
+      <ol>
+        <li>輸入問題 → 送出，看指揮官怎麼分工</li>
+        <li>每張卡按「送到 App」，在那個 App 按送出</li>
+        <li>複製 AI 的回答，切回這裡 → 按「放入」</li>
+        <li>全部回來後按「整合」，交給一家整理成最終答案</li>
+      </ol>
+    </div>
+    <div id="keyHint" class="key-hint hidden">建議到 ⚙ 設定填 Gemini 免費 API Key：指揮官會更聰明地拆工作，Gemini 的查資料工作也能自動跑完。<br>不填也能用（改用關鍵字快速分派）。</div>
+    <div class="examples">
+      <div class="ex-title">試試看：</div>
+      <button class="ex">幫我查今年冷氣汰舊換新補助的最新規定，再寫一篇給客人看的 FB 貼文</button>
+      <button class="ex">寫一個 Python 程式，讀 Excel 報價單自動算總價，並說明怎麼用</button>
+      <button class="ex">分離式冷氣 E1 錯誤碼常見原因？用客人聽得懂的話說明</button>
+    </div>
+  </section>
+</main>
+
+<div id="clipBar" class="clip-bar hidden">
+  <div class="clip-text"><b>偵測到剛複製的回答</b><span id="clipPreview"></span></div>
+  <select id="clipTarget"></select>
+  <div class="clip-btns"><button id="clipPut" class="btn primary">放入</button><button id="clipNo" class="btn">忽略</button></div>
+</div>
+
+<footer class="composer">
+  <div class="modes" id="modes">
+    <button class="mode active" data-mode="auto">自動分工</button>
+    <button class="mode" data-mode="panel">三家會診</button>
+    <button class="mode" data-mode="gemini">只問 Gemini</button>
+    <button class="mode" data-mode="chatgpt">只問 ChatGPT</button>
+    <button class="mode" data-mode="claude">只問 Claude</button>
+  </div>
+  <div class="input-row">
+    <textarea id="q" rows="1" placeholder="輸入問題…"></textarea>
+    <button id="send" class="send">送出</button>
+  </div>
+</footer>
+
+<!-- 歷史紀錄 -->
+<div id="historyPanel" class="panel hidden">
+  <div class="panel-head">
+    <button class="icon-btn" data-close>✕</button>
+    <div class="title">歷史紀錄</div>
+    <button class="text-btn" id="btnClearHistory">全部清除</button>
+  </div>
+  <div id="historyList" class="panel-body"></div>
+</div>
+
+<!-- 設定 -->
+<div id="settingsPanel" class="panel hidden">
+  <div class="panel-head">
+    <button class="icon-btn" data-close>✕</button>
+    <div class="title">設定</div>
+    <button class="text-btn" id="btnSave">儲存</button>
+  </div>
+  <div class="panel-body settings">
+    <h3>指揮官（免費）</h3>
+    <p class="note">填 Gemini 免費 API Key，指揮官就能看懂問題、幫每個 AI 寫專屬提示詞。不填就用關鍵字快速分派。Key 只存在這支手機。</p>
+    <div class="key-block">
+      <label>Gemini API Key（免費）</label>
+      <div class="key-row"><input type="password" id="k_gemini" autocomplete="off" placeholder="AIza…"><button class="eye">👁</button><button class="test" data-p="gemini">測試</button></div>
+      <a class="link" data-url="https://aistudio.google.com/apikey">到 Google AI Studio 免費取得 Key</a>
+    </div>
+    <label class="switch-row"><span>Gemini 的工作直接用免費 API 跑完<small>查資料類工作不用切 App；額度用完會提醒改送 App</small></span><input type="checkbox" id="o_autoGemini"></label>
+    <label class="switch-row"><span>省額度模式<small>指揮官不呼叫 API，改用關鍵字分派</small></span><input type="checkbox" id="o_saver"></label>
+    <label class="switch-row"><span>接續上一題<small>追問時，提示詞會附上上一題的結論</small></span><input type="checkbox" id="o_context"></label>
+    <label class="select-row"><span>整合交給誰</span>
+      <select id="o_synth">
+        <option value="claude">Claude（擅長整理長答案）</option>
+        <option value="chatgpt">ChatGPT</option>
+        <option value="gemini">Gemini</option>
+      </select>
+    </label>
+
+    <h3>全自動模式（選配・按量付費）</h3>
+    <p class="note">有填的角色會多一顆「API 自動」按鈕，不用切 App。開啟下方開關後會全部自動跑完並整合。不填完全不影響半自動用法。</p>
+    <div class="key-block">
+      <label>OpenAI API Key（ChatGPT 角色）</label>
+      <div class="key-row"><input type="password" id="k_openai" autocomplete="off" placeholder="sk-…"><button class="eye">👁</button><button class="test" data-p="openai">測試</button></div>
+    </div>
+    <div class="key-block">
+      <label>Anthropic API Key（Claude 角色）</label>
+      <div class="key-row"><input type="password" id="k_anthropic" autocomplete="off" placeholder="sk-ant-…"><button class="eye">👁</button><button class="test" data-p="anthropic">測試</button></div>
+    </div>
+    <div class="key-block">
+      <label>OpenRouter Key（一把 Key 用三家）</label>
+      <div class="key-row"><input type="password" id="k_openrouter" autocomplete="off" placeholder="sk-or-…"><button class="eye">👁</button><button class="test" data-p="openrouter">測試</button></div>
+      <a class="link" data-url="https://openrouter.ai/keys">到 OpenRouter 取得 Key</a>
+    </div>
+    <label class="switch-row"><span>全自動<small>有 Key 的角色一律自動跑，全部完成後自動整合</small></span><input type="checkbox" id="o_autoAll"></label>
+
+    <h3>模型（進階）</h3>
+    <p class="note">AI 公司常改模型名稱。出現「模型名稱不存在」時，按下面按鈕抓目前可用清單，再點輸入框選。</p>
+    <button class="wide-btn" id="btnFetchModels">抓取可用模型清單</button>
+    <div id="modelStatus" class="note"></div>
+    <div class="model-grid">
+      <label>指揮官（Gemini）</label><input id="m_planner" list="dl_gemini">
+      <label>Gemini 角色</label><input id="m_gemini" list="dl_gemini">
+      <label>ChatGPT 角色（OpenAI）</label><input id="m_openai" list="dl_openai">
+      <label>Claude 角色（Anthropic）</label><input id="m_anthropic" list="dl_anthropic">
+      <label>OpenRouter：Gemini</label><input id="m_or_gemini" list="dl_openrouter">
+      <label>OpenRouter：ChatGPT</label><input id="m_or_chatgpt" list="dl_openrouter">
+      <label>OpenRouter：Claude</label><input id="m_or_claude" list="dl_openrouter">
+    </div>
+    <button class="wide-btn ghost" id="btnResetModels">模型恢復預設值</button>
+    <datalist id="dl_gemini"></datalist><datalist id="dl_openai"></datalist>
+    <datalist id="dl_anthropic"></datalist><datalist id="dl_openrouter"></datalist>
+
+    <h3>關於</h3>
+    <p class="note">三 AI 協同 <span id="ver"></span>｜免 Root、開源 GPLv3<br>github.com/steve19860004/ai-trio</p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

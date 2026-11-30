@@ -1,0 +1,345 @@
+package tw.local.aitrio;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 外殼：一個全螢幕 WebView 載入 assets/index.html。
+ * 所有對 AI 的連線都由 Java 代發（Native.http），避開瀏覽器跨網域限制，
+ * 設定與歷史紀錄存在 SharedPreferences。
+ */
+public class MainActivity extends Activity {
+
+    private WebView web;
+    private SharedPreferences prefs;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private String pendingShare = null;
+    private boolean pageReady = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("aitrio", MODE_PRIVATE);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#1E2A47"));
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        // 一律畫到系統列底下，再用 insets 自己留白（Android 15 預設就是這樣）
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                return insets.consumeSystemWindowInsets();
+            }
+        });
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(new Bridge(), "Native");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                String u = req.getUrl().toString();
+                if (u.startsWith("http://") || u.startsWith("https://")) {
+                    openExternal(u);
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                flushShare();
+            }
+        });
+        handleIntent(getIntent());
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+        flushShare();
+    }
+
+    /** 其他 App「分享」文字過來時，帶進輸入框 */
+    private void handleIntent(Intent intent) {
+        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+            String t = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null && !t.isEmpty()) pendingShare = t;
+        }
+    }
+
+    private void flushShare() {
+        if (!pageReady || pendingShare == null) return;
+        final String t = pendingShare;
+        pendingShare = null;
+        web.evaluateJavascript("window.onSharedText && window.onSharedText(" + JSONObject.quote(t) + ")", null);
+    }
+
+    private void openExternal(String u) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
+        } catch (Exception e) {
+            Toast.makeText(this, "無法開啟連結", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        web.evaluateJavascript("window.onAndroidBack ? window.onAndroidBack() : false", r -> {
+            if (!"true".equals(r)) finish();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        pool.shutdownNow();
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    private void setClip(String t) {
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("AI", t));
+            } catch (Exception ignored) {
+            }
+            latch.countDown();
+        });
+        try {
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    /** 從別的 App 切回來、真正拿到焦點時，通知網頁檢查剪貼簿 */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && pageReady && web != null) {
+            web.evaluateJavascript("window.onAppFocus && window.onAppFocus()", null);
+        }
+    }
+
+    private void deliver(String id, int code, String body) {
+        final String js = "window.__httpDone(" + JSONObject.quote(id) + "," + code + "," + JSONObject.quote(body) + ")";
+        web.post(() -> web.evaluateJavascript(js, null));
+    }
+
+    private static String readAll(InputStream in) throws Exception {
+        if (in == null) return "";
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    class Bridge {
+        /** 非同步 HTTP；完成後呼叫 window.__httpDone(id, status, body)。status 0 = 連線失敗 */
+        @JavascriptInterface
+        public void http(final String id, final String method, final String url,
+                         final String headersJson, final String body, final int timeoutSec) {
+            pool.execute(() -> {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setRequestMethod(method);
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(Math.max(10, timeoutSec) * 1000);
+                    if (headersJson != null && !headersJson.isEmpty()) {
+                        JSONObject h = new JSONObject(headersJson);
+                        Iterator<String> it = h.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            c.setRequestProperty(k, h.getString(k));
+                        }
+                    }
+                    if (body != null && !body.isEmpty() && !"GET".equals(method)) {
+                        c.setDoOutput(true);
+                        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+                        c.setFixedLengthStreamingMode(b.length);
+                        OutputStream os = c.getOutputStream();
+                        os.write(b);
+                        os.close();
+                    }
+                    int code = c.getResponseCode();
+                    String resp = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
+                    deliver(id, code, resp);
+                } catch (java.net.SocketTimeoutException e) {
+                    deliver(id, 0, "逾時：AI 太久沒回應");
+                } catch (Exception e) {
+                    deliver(id, 0, "連線失敗：" + e.getClass().getSimpleName() + " " + (e.getMessage() == null ? "" : e.getMessage()));
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getPref(String k) {
+            return prefs.getString(k, "");
+        }
+
+        @JavascriptInterface
+        public void setPref(String k, String v) {
+            prefs.edit().putString(k, v).apply();
+        }
+
+        @JavascriptInterface
+        public void copy(String t) {
+            setClip(t);
+            if (Build.VERSION.SDK_INT < 33) toast("已複製");
+        }
+
+        @JavascriptInterface
+        public void toast(String t) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void share(String t) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, t);
+                startActivity(Intent.createChooser(i, "分享答案"));
+            });
+        }
+
+        @JavascriptInterface
+        public void openUrl(String u) {
+            runOnUiThread(() -> openExternal(u));
+        }
+
+        /**
+         * 把提示詞送到指定 App：
+         * 先複製到剪貼簿（保底），再試「分享」直接帶進輸入框；
+         * App 不吃分享就直接打開它（使用者長按貼上）；沒裝就開網頁版。
+         * 回傳 shared / opened / web / fail
+         */
+        @JavascriptInterface
+        public String sendToApp(String pkg, String text, String webUrl) {
+            setClip(text);
+            PackageManager pm = getPackageManager();
+            try {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                send.setPackage(pkg);
+                send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (send.resolveActivity(pm) != null) {
+                    startActivity(send);
+                    return "shared";
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(launch);
+                    return "opened";
+                }
+            } catch (Exception ignored) {
+            }
+            if (webUrl != null && !webUrl.isEmpty()) {
+                runOnUiThread(() -> openExternal(webUrl));
+                return "web";
+            }
+            return "fail";
+        }
+
+        @JavascriptInterface
+        public boolean isInstalled(String pkg) {
+            try {
+                getPackageManager().getPackageInfo(pkg, 0);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** 讀剪貼簿（App 在前景時才讀得到） */
+        @JavascriptInterface
+        public String readClipboard() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip()) return "";
+                ClipData cd = cm.getPrimaryClip();
+                if (cd == null || cd.getItemCount() == 0) return "";
+                CharSequence t = cd.getItemAt(0).coerceToText(MainActivity.this);
+                return t == null ? "" : t.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String version() {
+            try {
+                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return p.versionName;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+    }
+}
