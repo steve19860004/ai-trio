@@ -121,3 +121,6 @@ button { font: inherit; cursor: pointer; }
 .model-grid input { border: 1px solid var(--line); border-radius: 8px; padding: 7px; font-size: 14px; }
 
 .toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(20,24,36,.92); color: #fff; padding: 9px 16px; border-radius: 20px; font-size: 14px; z-index: 20; max-width: 88%; text-align: center; line-height: 1.45; }
+.test-out { font-size: 13px; white-space: pre-wrap; line-height: 1.45; margin: 2px 0 4px; overflow-wrap: anywhere; }
+.test-out:empty { display: none; }
+.test-out.ok { color: #157347; } .test-out.bad { color: var(--err); }

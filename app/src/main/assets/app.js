@@ -40,6 +40,7 @@ const DEFAULT_CFG = {
 function loadJSON(k, d) { try { const v = N.getPref(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 let cfg = Object.assign({}, DEFAULT_CFG, loadJSON('cfg', {}));
 cfg.keys = Object.assign({}, DEFAULT_CFG.keys, cfg.keys || {});
+for (const k in cfg.keys) cfg.keys[k] = String(cfg.keys[k] || '').replace(/[\s\u200B-\u200D\uFEFF"'`]/g, '');
 cfg.models = Object.assign({}, DEFAULT_MODELS, cfg.models || {});
 function saveCfg() { N.setPref('cfg', JSON.stringify(cfg)); }
 
@@ -67,6 +68,8 @@ function fmtTime(ts) {
   const d = new Date(ts), p = n => String(n).padStart(2, '0');
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+/** 去掉複製時夾帶的空白、換行、引號、隱形字元 */
+function cleanKey(k) { return String(k || '').replace(/[\s\u200B-\u200D\uFEFF"'`「」『』]/g, ''); }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
 
 // ---------- 簡易 Markdown ----------
@@ -115,7 +118,7 @@ function apiError(provider, r) {
   let msg;
   if (s === 0) msg = `${who} 連線失敗或逾時，請檢查網路`;
   else if (s === 400 && /api key|API_KEY/i.test(detail)) msg = `${who} 的 API Key 不正確`;
-  else if (s === 401 || s === 403) msg = `${who} 的 API Key 錯誤或沒有權限`;
+  else if (s === 401 || s === 403) msg = provider === 'gemini' ? 'Gemini 拒絕這把 Key（401/403）。請確認是從 AI Studio 完整複製、而且那個專案有開 Gemini API' : `${who} 的 API Key 錯誤或沒有權限`;
   else if (s === 402 || /insufficient_quota|credit|balance/i.test(detail)) msg = `${who} 帳戶餘額不足，請儲值`;
   else if (s === 404 || /not found|does not exist|not supported/i.test(detail)) msg = `${who} 模型名稱不存在，請到設定按「抓取可用模型清單」`;
   else if (s === 429) msg = provider === 'gemini' ? 'Gemini 免費額度暫時用完（429），等一分鐘再試，或改按「送到 App」' : `${who} 請求太頻繁或額度用完（429）`;
@@ -125,17 +128,70 @@ function apiError(provider, r) {
 }
 
 // ---------- 各家 API ----------
+const GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+/** Key 送法：先用標頭，被拒再改 ?key=（新版 AQ. 金鑰兩種都支援） */
+let gemKeyMode = 'header';
+function gemReq(method, path, body) {
+  const key = cfg.keys.gemini;
+  const headers = { 'Content-Type': 'application/json' };
+  let url = GEM_BASE + path;
+  if (gemKeyMode === 'header') headers['x-goog-api-key'] = key;
+  else url += (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key);
+  return http(method, url, headers, body);
+}
+async function gemReqAuto(method, path, body) {
+  let r = await gemReq(method, path, body);
+  if (r.status === 401 || r.status === 403) {
+    gemKeyMode = gemKeyMode === 'header' ? 'query' : 'header';
+    const r2 = await gemReq(method, path, body);
+    if (r2.status === 200) return r2;
+    gemKeyMode = 'header';
+  }
+  return r;
+}
+/** 從帳號可用的模型裡挑最適合的 flash 模型 */
+function pickGeminiModel(names) {
+  const ok = names.filter(n => /^gemini-[\d.]+-flash$/.test(n));
+  const pool = ok.length ? ok : names.filter(n => /^gemini-.*flash/.test(n) && !/lite|tts|image|audio|live|thinking/i.test(n));
+  if (!pool.length) return '';
+  const ver = n => (n.match(/gemini-([\d.]+)/) || [0, '0'])[1].split('.').map(Number);
+  pool.sort((a, b) => { const x = ver(a), y = ver(b); return (y[0] - x[0]) || ((y[1] || 0) - (x[1] || 0)) || (a.length - b.length); });
+  return pool[0];
+}
+let gemModels = null;
+async function listGeminiModels() {
+  const r = await gemReqAuto('GET', '/models?pageSize=200');
+  if (r.status !== 200) throw apiError('gemini', r);
+  gemModels = (JSON.parse(r.body).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini/.test(n) && !/tts|image|audio|live|embedding/i.test(n));
+  return gemModels;
+}
+/** 設定的模型不能用時，自動換成帳號裡可用的；回傳新模型或 '' */
+async function autoFixGeminiModel(bad) {
+  try {
+    const list = gemModels || await listGeminiModels();
+    if (list.includes(bad)) return '';
+    const m = pickGeminiModel(list); if (!m) return '';
+    if (cfg.models.gemini === bad || !list.includes(cfg.models.gemini)) cfg.models.gemini = m;
+    if (cfg.models.planner === bad || !list.includes(cfg.models.planner)) cfg.models.planner = m;
+    saveCfg(); return m;
+  } catch (e) { return ''; }
+}
 async function callGemini(model, system, prompt, { search = false, json = false } = {}) {
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (search) body.tools = [{ google_search: {} }];
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.keys.gemini };
-  let r = await http('POST', url, headers, body);
-  if (r.status === 429) { await sleep(6000); r = await http('POST', url, headers, body); }
+  const path = m => `/models/${encodeURIComponent(m)}:generateContent`;
+  let r = await gemReqAuto('POST', path(model), body);
+  // 模型下架或新金鑰沒開放這個模型（有時會偽裝成 401/403/404）→ 自動換可用模型
+  if ([400, 401, 403, 404].includes(r.status) && !/API_KEY_INVALID|API key not valid/i.test(r.body)) {
+    const m = await autoFixGeminiModel(model);
+    if (m) { model = m; r = await gemReqAuto('POST', path(model), body); }
+  }
+  if (r.status === 429) { await sleep(6000); r = await gemReqAuto('POST', path(model), body); }
   if (r.status === 400 && search) { // 有些模型/方案不支援搜尋工具 → 不用搜尋再試
-    delete body.tools; r = await http('POST', url, headers, body);
+    delete body.tools; r = await gemReqAuto('POST', path(model), body);
   }
   if (r.status !== 200) throw apiError('gemini', r);
   const j = JSON.parse(r.body);
@@ -514,21 +570,42 @@ function fillSettings() {
   $('#ver').textContent = 'v' + (N.version() || '');
 }
 function readSettings() {
-  for (const k in cfg.keys) cfg.keys[k] = $('#k_' + k).value.trim();
+  for (const k in cfg.keys) cfg.keys[k] = cleanKey($('#k_' + k).value);
+  gemModels = null;
   for (const m of MODEL_IDS) cfg.models[m] = $('#m_' + m).value.trim() || DEFAULT_MODELS[m];
   ['autoGemini', 'saver', 'context', 'autoAll'].forEach(o => cfg[o] = $('#o_' + o).checked);
   cfg.synth = $('#o_synth').value;
 }
 async function testKey(p, btn) {
   readSettings();
+  const out = $('#t_' + p);
   if (!cfg.keys[p]) return toast('請先填 Key');
-  btn.disabled = true; btn.textContent = '…';
+  btn.disabled = true; btn.textContent = '…'; out.className = 'test-out'; out.textContent = '測試中…';
   try {
-    if (p === 'gemini') await callGemini(cfg.models.gemini, '', '回覆「OK」兩個字');
+    let extra = '';
+    if (p === 'gemini') {
+      const list = await listGeminiModels();
+      if (!list.includes(cfg.models.gemini) || !list.includes(cfg.models.planner)) {
+        const m = pickGeminiModel(list);
+        if (m) {
+          if (!list.includes(cfg.models.gemini)) cfg.models.gemini = m;
+          if (!list.includes(cfg.models.planner)) cfg.models.planner = m;
+          $('#m_gemini').value = cfg.models.gemini; $('#m_planner').value = cfg.models.planner;
+          extra = `；已自動改用模型 ${m}`;
+        }
+      }
+      $('#dl_gemini').innerHTML = list.map(x => `<option value="${esc(x)}">`).join('');
+      await callGemini(cfg.models.gemini, '', '回覆「OK」兩個字');
+      extra += `（模型 ${cfg.models.gemini}）`;
+      saveCfg();
+    }
     else if (p === 'anthropic') await callAnthropic(cfg.models.anthropic, '', '回覆 OK');
     else await callOpenAICompat(p, p === 'openai' ? cfg.models.openai : cfg.models.or_chatgpt, '', '回覆 OK');
-    toast('✅ 可以用！');
-  } catch (e) { toast('❌ ' + e.message, 4500); }
+    out.className = 'test-out ok'; out.textContent = '✅ 可以用！' + extra;
+  } catch (e) {
+    out.className = 'test-out bad';
+    out.textContent = '❌ ' + e.message + (e.status != null ? `\n錯誤碼 ${e.status}${e.detail ? '：' + clip(e.detail, 200) : ''}` : '');
+  }
   btn.disabled = false; btn.textContent = '測試';
 }
 async function fetchModels() {
@@ -537,12 +614,7 @@ async function fetchModels() {
   const res = [];
   const fill = (id, arr) => { $('#' + id).innerHTML = arr.map(x => `<option value="${esc(x)}">`).join(''); return arr.length; };
   const jobs = [];
-  if (cfg.keys.gemini) jobs.push(http('GET', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': cfg.keys.gemini }).then(r => {
-    if (r.status !== 200) throw apiError('gemini', r);
-    const arr = (JSON.parse(r.body).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini/.test(n) && !/tts|image|audio|live|embedding/i.test(n));
-    res.push('Gemini ' + fill('dl_gemini', arr) + ' 個');
-  }).catch(e => res.push('Gemini 失敗：' + e.message)));
+  if (cfg.keys.gemini) jobs.push(listGeminiModels().then(arr => { res.push('Gemini ' + fill('dl_gemini', arr) + ' 個'); }).catch(e => res.push('Gemini 失敗：' + e.message)));
   if (cfg.keys.openai) jobs.push(http('GET', 'https://api.openai.com/v1/models', { Authorization: 'Bearer ' + cfg.keys.openai }).then(r => {
     if (r.status !== 200) throw apiError('openai', r);
     const arr = (JSON.parse(r.body).data || []).map(m => m.id).filter(n => /^(gpt|o\d|chatgpt)/.test(n) && !/audio|realtime|transcribe|tts|image|search/i.test(n)).sort();

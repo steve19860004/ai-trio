@@ -84,7 +84,8 @@
     <p class="note">填 Gemini 免費 API Key，指揮官就能看懂問題、幫每個 AI 寫專屬提示詞。不填就用關鍵字快速分派。Key 只存在這支手機。</p>
     <div class="key-block">
       <label>Gemini API Key（免費）</label>
-      <div class="key-row"><input type="password" id="k_gemini" autocomplete="off" placeholder="AIza…"><button class="eye">👁</button><button class="test" data-p="gemini">測試</button></div>
+      <div class="key-row"><input type="password" id="k_gemini" autocomplete="off" placeholder="AQ.… 或 AIza…"><button class="eye">👁</button><button class="test" data-p="gemini">測試</button></div>
+      <div class="test-out" id="t_gemini"></div>
       <a class="link" data-url="https://aistudio.google.com/apikey">到 Google AI Studio 免費取得 Key</a>
     </div>
     <label class="switch-row"><span>Gemini 的工作直接用免費 API 跑完<small>查資料類工作不用切 App；額度用完會提醒改送 App</small></span><input type="checkbox" id="o_autoGemini"></label>
@@ -103,14 +104,17 @@
     <div class="key-block">
       <label>OpenAI API Key（ChatGPT 角色）</label>
       <div class="key-row"><input type="password" id="k_openai" autocomplete="off" placeholder="sk-…"><button class="eye">👁</button><button class="test" data-p="openai">測試</button></div>
+      <div class="test-out" id="t_openai"></div>
     </div>
     <div class="key-block">
       <label>Anthropic API Key（Claude 角色）</label>
       <div class="key-row"><input type="password" id="k_anthropic" autocomplete="off" placeholder="sk-ant-…"><button class="eye">👁</button><button class="test" data-p="anthropic">測試</button></div>
+      <div class="test-out" id="t_anthropic"></div>
     </div>
     <div class="key-block">
       <label>OpenRouter Key（一把 Key 用三家）</label>
       <div class="key-row"><input type="password" id="k_openrouter" autocomplete="off" placeholder="sk-or-…"><button class="eye">👁</button><button class="test" data-p="openrouter">測試</button></div>
+      <div class="test-out" id="t_openrouter"></div>
       <a class="link" data-url="https://openrouter.ai/keys">到 OpenRouter 取得 Key</a>
     </div>
     <label class="switch-row"><span>全自動<small>有 Key 的角色一律自動跑，全部完成後自動整合</small></span><input type="checkbox" id="o_autoAll"></label>
