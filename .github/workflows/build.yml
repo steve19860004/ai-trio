@@ -33,7 +33,9 @@ jobs:
           echo "code=$(grep -oP 'versionCode \K[0-9]+' app/build.gradle)" >> $GITHUB_OUTPUT
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "ai-trio-v${{ steps.ver.outputs.name }}.apk"
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "ai-trio-v${{ steps.ver.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk AiTrio.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -45,8 +47,10 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.name }}
           name: 三 AI 協同 v${{ steps.ver.outputs.name }} (build ${{ steps.ver.outputs.code }})
-          files: ai-trio-v*.apk
+          files: |
+            ai-trio-v*.apk
+            AiTrio.apk
           make_latest: true
           body: |
-            下載下面的 `ai-trio-v${{ steps.ver.outputs.name }}.apk`，在手機上直接安裝。
+            下載下面的 `AiTrio.apk`（或 `ai-trio-v${{ steps.ver.outputs.name }}.apk`），在手機上直接安裝。
             免 Root、不需要任何特殊權限（只用網路）。
