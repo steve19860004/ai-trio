@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private String pendingShare = null;
+    private String pendingAction = null;
+    static final String EXTRA_ACTION = "tw.local.aitrio.ACTION";
     private boolean pageReady = false;
 
     @Override
@@ -114,19 +116,66 @@ public class MainActivity extends Activity {
         flushShare();
     }
 
-    /** 其他 App「分享」文字過來時，帶進輸入框 */
+    /** 其他 App「分享」文字過來；或從快速設定磚／桌面捷徑開啟 */
     private void handleIntent(Intent intent) {
-        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+        if (intent == null) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
             String t = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (t != null && !t.isEmpty()) pendingShare = t;
+        }
+        String a = intent.getStringExtra(EXTRA_ACTION);
+        if (a != null && !a.isEmpty()) {
+            pendingAction = a;
+            intent.removeExtra(EXTRA_ACTION);
         }
     }
 
     private void flushShare() {
-        if (!pageReady || pendingShare == null) return;
-        final String t = pendingShare;
-        pendingShare = null;
-        web.evaluateJavascript("window.onSharedText && window.onSharedText(" + JSONObject.quote(t) + ")", null);
+        if (!pageReady) return;
+        if (pendingShare != null) {
+            final String t = pendingShare;
+            pendingShare = null;
+            web.evaluateJavascript("window.onSharedText && window.onSharedText(" + JSONObject.quote(t) + ")", null);
+        }
+        if (pendingAction != null) {
+            final String a = pendingAction;
+            pendingAction = null;
+            web.evaluateJavascript("window.onLaunchAction && window.onLaunchAction(" + JSONObject.quote(a) + ")", null);
+        }
+    }
+
+    private Intent actionIntent(String action) {
+        Intent i = new Intent(this, MainActivity.class);
+        i.setAction(Intent.ACTION_VIEW);
+        i.putExtra(EXTRA_ACTION, action);
+        return i;
+    }
+
+    /** 桌面長按 App 圖示出現的捷徑：新問題、接續進度、前 3 個快捷技能 */
+    private void updateShortcuts(String json) {
+        if (Build.VERSION.SDK_INT < 25) return;
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) return;
+            java.util.List<android.content.pm.ShortcutInfo> list = new java.util.ArrayList<>();
+            android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher);
+            list.add(new android.content.pm.ShortcutInfo.Builder(this, "new").setShortLabel("新問題")
+                    .setIcon(icon).setIntent(actionIntent("new")).setRank(0).build());
+            list.add(new android.content.pm.ShortcutInfo.Builder(this, "resume").setShortLabel("接續進度")
+                    .setIcon(icon).setIntent(actionIntent("resume")).setRank(1).build());
+            org.json.JSONArray arr = new org.json.JSONArray(json == null || json.isEmpty() ? "[]" : json);
+            int max = Math.max(2, sm.getMaxShortcutCountPerActivity());
+            for (int k = 0; k < arr.length() && list.size() < max; k++) {
+                JSONObject o = arr.getJSONObject(k);
+                String label = o.optString("label", "技能");
+                list.add(new android.content.pm.ShortcutInfo.Builder(this, "skill_" + o.optString("id"))
+                        .setShortLabel(label.length() > 12 ? label.substring(0, 12) : label)
+                        .setLongLabel(label.length() > 25 ? label.substring(0, 25) : label)
+                        .setIcon(icon).setIntent(actionIntent("skill:" + o.optString("id"))).setRank(list.size()).build());
+            }
+            sm.setDynamicShortcuts(list);
+        } catch (Exception ignored) {
+        }
     }
 
     private void openExternal(String u) {
@@ -330,6 +379,11 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public void setShortcuts(String json) {
+            pool.execute(() -> updateShortcuts(json));
         }
 
         @JavascriptInterface

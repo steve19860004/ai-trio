@@ -31,6 +31,8 @@
         <li>複製 AI 的回答，切回這裡 → 按「放入」</li>
         <li>全部回來後按「整合」，交給一家整理成最終答案</li>
       </ol>
+      <b>技能</b>：輸入框上方的按鈕（📣 寫臉書貼文、❄️ 冷氣報價說明…）是寫好的流程，點一下填幾個欄位就開始，長按可以修改。做到一半要停，按「📝 交接摘要」存下來，之後用「↩ 接續進度」接著做。
+
     </div>
     <div id="keyHint" class="key-hint hidden">建議到 ⚙ 設定填 Gemini 免費 API Key：指揮官會更聰明地拆工作，Gemini 的查資料工作也能自動跑完。<br>不填也能用（改用關鍵字快速分派）。</div>
     <div class="examples">
@@ -49,6 +51,7 @@
 </div>
 
 <footer class="composer">
+  <div class="quick" id="quick"></div>
   <div class="modes" id="modes">
     <button class="mode active" data-mode="auto">自動分工</button>
     <button class="mode" data-mode="panel">三家會診</button>
@@ -69,7 +72,33 @@
     <div class="title">歷史紀錄</div>
     <button class="text-btn" id="btnClearHistory">全部清除</button>
   </div>
+  <div class="search-row"><input id="histSearch" type="search" placeholder="🔍 搜尋問題或答案裡的字…"><button id="histStar" class="star-filter">★ 只看收藏</button></div>
   <div id="historyList" class="panel-body"></div>
+</div>
+
+<!-- 技能管理 -->
+<div id="skillsPanel" class="panel hidden">
+  <div class="panel-head">
+    <button class="icon-btn" data-close>✕</button>
+    <div class="title">技能</div>
+    <button class="text-btn" id="btnSkillImport">匯入</button>
+    <button class="text-btn" id="btnSkillAdd">新增</button>
+  </div>
+  <div class="panel-body">
+    <p class="note">技能 = 寫好的流程，每一步指定交給哪家 AI。設為「快捷」的會出現在首頁輸入框上方，也會出現在桌面長按 App 圖示的選單裡（前 3 個）。「分享碼」可以貼到 FB 社團給別人匯入。</p>
+    <div id="skillList"></div>
+    <button class="wide-btn ghost" id="btnSkillRestore">恢復內建技能</button>
+  </div>
+</div>
+
+<!-- 技能編輯 -->
+<div id="skillEditPanel" class="panel hidden">
+  <div class="panel-head">
+    <button class="icon-btn" id="btnSkillEditClose">✕</button>
+    <div class="title">編輯技能</div>
+    <button class="text-btn" id="btnSkillSave">儲存</button>
+  </div>
+  <div class="panel-body settings" id="skillEditBody"></div>
 </div>
 
 <!-- 設定 -->
@@ -98,6 +127,12 @@
     </div>
     <label class="switch-row"><span>Gemini 的工作直接用免費 API 跑完<small>查資料類工作不用切 App；額度用完會提醒改送 App</small></span><input type="checkbox" id="o_autoGemini"></label>
     <label class="switch-row"><span>省額度模式<small>指揮官不呼叫 API，改用關鍵字分派</small></span><input type="checkbox" id="o_saver"></label>
+    <div class="key-block">
+      <label>Gemini 免費 API 每日提醒上限</label>
+      <div class="key-row"><input type="number" id="o_gemLimit" min="10" step="10"><span class="unit">次</span></div>
+      <div class="note" id="gemUse"></div>
+    </div>
+    <label class="switch-row"><span>只等一個回答時自動放入<small>從 App 複製回答、切回來就直接放進那張卡，不用再按「放入」</small></span><input type="checkbox" id="o_autoPut"></label>
     <label class="switch-row"><span>接續上一題<small>追問時，提示詞會附上上一題的結論</small></span><input type="checkbox" id="o_context"></label>
     <label class="select-row"><span>整合交給誰</span>
       <select id="o_synth">
@@ -146,6 +181,14 @@
 
     <h3>關於</h3>
     <p class="note">三 AI 協同 <span id="ver"></span>｜免 Root、開源 GPLv3<br>github.com/steve19860004/ai-trio</p>
+  </div>
+</div>
+
+<!-- 底部彈出視窗 -->
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-box">
+    <div class="sheet-head"><div class="title" id="sheetTitle"></div><button class="icon-btn" id="sheetClose">✕</button></div>
+    <div class="sheet-body" id="sheetBody"></div>
   </div>
 </div>
 
