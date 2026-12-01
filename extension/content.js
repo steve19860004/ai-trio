@@ -86,11 +86,37 @@
   }
   const UI_LINE = /^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts|編輯|Edit|下載|Download|分享|Share|Writing|寫作|Show more|顯示更多|Show less|顯示較少|ChatGPT said:|ChatGPT 說：|ChatGPT 說:|Thought for .*|已思考.*|思考了.*|Sources|來源)$/i;
   const clean = t => String(t || '').split('\n').filter(l => !UI_LINE.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  /** 不靠網頁結構的抓法：整頁文字裡，找到剛送出的提示詞，它後面的就是回答 */
+  let sentPrompt = '', inputEl = null;
+  const FOOTER = /(ChatGPT can make mistakes|ChatGPT 可能會出錯|ChatGPT 可能會犯錯|Claude can make mistakes|Claude 可能會犯錯|Gemini can make mistakes|Gemini 可能會出錯|Gemini 可能會顯示不準確|Ask ChatGPT|詢問任何問題|Message ChatGPT|傳訊息給 ChatGPT|Do you like this personality|Is this conversation helpful|Make ChatGPT part of your growth|Start advertising)/;
+  function diffAnswer() {
+    if (!sentPrompt) return '';
+    const page = (document.querySelector('main') || document.body).innerText || '';
+    const lines = sentPrompt.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    const head = lines[0].slice(0, 40), tail = lines[lines.length - 1].slice(-30);
+    const pos = page.lastIndexOf(head);
+    if (pos < 0) return '';
+    let rest = page.slice(pos);
+    const t = rest.indexOf(tail);
+    if (t >= 0 && t < sentPrompt.length * 1.5 + 200) rest = rest.slice(t + tail.length);
+    else { // 提示詞太長被折起來（Show more）
+      const m = rest.slice(0, 3000).match(/\n(Show more|顯示更多|展開|Show full message)\s*\n/);
+      rest = m ? rest.slice(m.index + m[0].length) : rest.slice(Math.min(rest.length, head.length));
+    }
+    const f = rest.search(FOOTER);
+    if (f >= 0) rest = rest.slice(0, f);
+    // 去掉最下面輸入框區塊（送出鈕、模型選單）的字
+    const box = inputEl && (inputEl.closest('form') || inputEl.parentElement);
+    const boxText = box && box.isConnected ? (box.innerText || '').trim() : '';
+    if (boxText) { const k = rest.lastIndexOf(boxText); if (k >= 0 && k > rest.length - boxText.length - 50) rest = rest.slice(0, k); }
+    return clean(rest);
+  }
   /** 最後一則回答：一則回答可能拆成好幾塊（說明文字、Writing 貼文區塊、圖卡…），全部合起來 */
   function lastAnswer() {
     const msgs = qAll(S.msgs);
     const m = msgs[msgs.length - 1];
-    if (!m) return { text: '', imgs: 0 };
+    if (!m) return { text: diffAnswer(), imgs: 0 };
     const scope = m.closest('article, [data-testid^="conversation-turn"], model-response') || m;
     const blocks = scope === m ? [m] : [...scope.querySelectorAll(S.msgs.join(','))];
     const parts = [];
@@ -107,6 +133,8 @@
     }
     let text = parts.join('\n\n');
     if (!text) text = clean(deepText(scope)); // 備案：整個回答區塊的文字
+    const d = diffAnswer();
+    if (d.length > text.length * 1.2 + 20) text = d; // 結構抓法漏掉時，用「提示詞後面的文字」
     const imgs = [...scope.querySelectorAll('img')].filter(i => visible(i) && (i.naturalWidth || i.width) >= 120 && (i.naturalHeight || i.height) >= 120).length;
     return { text, imgs };
   }
@@ -153,6 +181,7 @@
       throw new Error(`找不到 ${S.name} 的輸入框 ${diag()}`);
     }
     const before = qAll(S.msgs).length;
+    sentPrompt = prompt; inputEl = input;
     await fill(input, prompt);
     await sleep(500);
     const btn = await waitFor(() => { const b = q(S.send) || guessSend(input); return enabled(b) ? b : null; }, 10000);
@@ -162,7 +191,7 @@
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
     // 等新的回答出現
-    const appeared = await waitFor(() => qAll(S.msgs).length > before || busy(), 60000, 500);
+    const appeared = await waitFor(() => qAll(S.msgs).length > before || busy() || diffAnswer().length > 0, 60000, 500);
     if (!appeared) throw new Error(`送出後 ${S.name} 沒有開始回答（可能被要求登入、驗證或超過用量），請切到那個分頁看看`);
     if (onSent) onSent();
     // 等回答寫完：停止鈕消失、文字連續 3 秒沒變
@@ -173,7 +202,7 @@
       const a = lastAnswer(), t = answerText(a), b = busy();
       if (t && t === last && !b) { if (++same >= (a.imgs ? 5 : 3)) return t; } else same = 0;
       // 停止鈕不見了、內容也 15 秒沒動（例如只有圖片或特殊卡片）→ 不要一直等
-      if (!b && t === last) { if (++idle >= 15) return t || `（${S.name} 的回答沒有文字內容，可能是圖片或特殊卡片，請到 ${S.name} 網頁查看）`; } else idle = 0;
+      if (!b && t === last) { if (++idle >= 15) return t || `（${S.name} 的回答沒有文字內容，可能是圖片或特殊卡片，請到 ${S.name} 網頁查看）\n診斷：回答區塊 ${qAll(S.msgs).length} 個、頁面找到提示詞 ${((document.querySelector('main') || document.body).innerText || '').includes((sentPrompt.split('\n').find(l => l.trim()) || '').trim().slice(0, 40)) ? '是' : '否'} ${diag()}`; } else idle = 0;
       last = t;
     }
     if (last) return last + '\n\n（⚠ 等太久，回答可能還沒寫完）';
