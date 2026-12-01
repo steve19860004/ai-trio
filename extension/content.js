@@ -77,18 +77,36 @@
     if (!ok()) throw new Error(`沒辦法把提示詞放進 ${S.name} 的輸入框`);
   }
 
-  /** 最後一則回答：文字＋回答裡生成的圖片數 */
+  /** 元素的文字，連同同網域 iframe、開放的 shadow DOM 裡的文字 */
+  function deepText(el) {
+    let t = el.innerText || '';
+    el.querySelectorAll('iframe').forEach(f => { try { const d = f.contentDocument; if (d && d.body) t += '\n' + d.body.innerText; } catch (e) {} });
+    el.querySelectorAll('*').forEach(n => { if (n.shadowRoot) t += '\n' + [...n.shadowRoot.children].map(c => c.innerText || c.textContent || '').join('\n'); });
+    return t;
+  }
+  const UI_LINE = /^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts|編輯|Edit|下載|Download|分享|Share|Writing|寫作|Show more|顯示更多|Show less|顯示較少|ChatGPT said:|ChatGPT 說：|ChatGPT 說:|Thought for .*|已思考.*|思考了.*|Sources|來源)$/i;
+  const clean = t => String(t || '').split('\n').filter(l => !UI_LINE.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  /** 最後一則回答：一則回答可能拆成好幾塊（說明文字、Writing 貼文區塊、圖卡…），全部合起來 */
   function lastAnswer() {
     const msgs = qAll(S.msgs);
     const m = msgs[msgs.length - 1];
     if (!m) return { text: '', imgs: 0 };
-    let el = m;
-    for (const sel of S.text || []) { const inner = m.querySelectorAll(sel); if (inner.length) { el = inner[inner.length - 1]; break; } }
-    const text = (el.innerText || '')
-      .split('\n').filter(l => !/^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts|編輯|Edit|下載|Download|分享|Share)$/i.test(l.trim())).join('\n')
-      .replace(/\n{3,}/g, '\n\n').trim();
-    // 生成的圖片通常放在回答的外層容器裡，往上找一層一起看
     const scope = m.closest('article, [data-testid^="conversation-turn"], model-response') || m;
+    const blocks = scope === m ? [m] : [...scope.querySelectorAll(S.msgs.join(','))];
+    const parts = [];
+    for (const blk of blocks) {
+      let best = clean(deepText(blk));
+      for (const sel of S.text || []) {
+        const inner = [...blk.querySelectorAll(sel)];
+        if (!inner.length) continue;
+        const joined = clean(inner.filter(e => !inner.some(o => o !== e && o.contains(e))).map(deepText).join('\n\n'));
+        if (joined.length > best.length * 0.9) best = joined.length >= best.length ? joined : best;
+        break;
+      }
+      if (best && !parts.includes(best)) parts.push(best);
+    }
+    let text = parts.join('\n\n');
+    if (!text) text = clean(deepText(scope)); // 備案：整個回答區塊的文字
     const imgs = [...scope.querySelectorAll('img')].filter(i => visible(i) && (i.naturalWidth || i.width) >= 120 && (i.naturalHeight || i.height) >= 120).length;
     return { text, imgs };
   }
