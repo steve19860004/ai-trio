@@ -40,6 +40,11 @@
 - 安裝：解壓縮 → `chrome://extensions` → 開發人員模式 → 載入未封裝項目
 - 網站改版導致抓不到時，通常只要改 `extension/content.js` 最上面的選擇器
 
+## 匯入檔案、YouTube、模型（v1.5.0 起）
+- 📎 **匯入檔案**：txt／md／csv／json／程式碼、Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx），最多 5 個、合計約 10 萬字；內容自動附在每一步的提示詞後面（每張卡可切換附不附）。Big5 舊文字檔也讀得到。PDF 與舊版 .doc/.xls/.ppt 暫不支援
+- 🎬 **YouTube**：問題裡有 YouTube 網址時交給 Gemini；用 Gemini API 時直接把影片交給它看
+- 🤖 **模型**：Gemini 2.5 已停用，預設改成 gemini-3.8-flash，舊設定自動換新；免費方案不能用時自動改用 flash-lite。模型欄位旁的「選擇」會列出帳號所有可用模型直接點選
+
 ## 選配：全自動
 填 OpenAI／Anthropic／OpenRouter 的 API Key（按量付費）後，對應角色多一顆「API 自動」，開「全自動」就會全部跑完並自動整合。Gemini 的工作預設用免費 API 直接跑。
 

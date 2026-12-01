@@ -61,8 +61,10 @@
     <button class="mode" data-mode="chatgpt">只問 ChatGPT</button>
     <button class="mode" data-mode="claude">只問 Claude</button>
   </div>
+  <div class="file-chips hidden" id="fileChips"></div>
   <div class="input-row">
-    <textarea id="q" rows="1" placeholder="輸入問題…"></textarea>
+    <button id="btnFile" class="attach-btn" aria-label="匯入檔案" title="匯入檔案（txt、Word、Excel、PPT…）">📎</button>
+    <textarea id="q" rows="1" placeholder="輸入問題，或按 📎 匯入檔案…"></textarea>
     <button id="send" class="send">送出</button>
   </div>
 </footer>
@@ -166,21 +168,19 @@
     <label class="switch-row"><span>全自動<small>有 Key 的角色一律自動跑，全部完成後自動整合</small></span><input type="checkbox" id="o_autoAll"></label>
 
     <h3>模型（進階）</h3>
-    <p class="note">AI 公司常改模型名稱。出現「模型名稱不存在」時，按下面按鈕抓目前可用清單，再點輸入框選。</p>
-    <button class="wide-btn" id="btnFetchModels">抓取可用模型清單</button>
+    <p class="note">AI 公司常改模型名稱。出現「模型名稱不存在」時，按輸入框旁的「選擇」，會列出你的帳號目前所有可用的模型，直接點就好（可以打字過濾）。</p>
+    <button class="wide-btn" id="btnFetchModels">重新抓取可用模型清單</button>
     <div id="modelStatus" class="note"></div>
     <div class="model-grid">
-      <label>指揮官（Gemini）</label><input id="m_planner" list="dl_gemini">
-      <label>Gemini 角色</label><input id="m_gemini" list="dl_gemini">
-      <label>ChatGPT 角色（OpenAI）</label><input id="m_openai" list="dl_openai">
-      <label>Claude 角色（Anthropic）</label><input id="m_anthropic" list="dl_anthropic">
-      <label>OpenRouter：Gemini</label><input id="m_or_gemini" list="dl_openrouter">
-      <label>OpenRouter：ChatGPT</label><input id="m_or_chatgpt" list="dl_openrouter">
-      <label>OpenRouter：Claude</label><input id="m_or_claude" list="dl_openrouter">
+      <label>指揮官（Gemini）</label><div class="model-row"><input id="m_planner"><button class="pick" data-for="m_planner" data-src="gemini">選擇</button></div>
+      <label>Gemini 角色</label><div class="model-row"><input id="m_gemini"><button class="pick" data-for="m_gemini" data-src="gemini">選擇</button></div>
+      <label>ChatGPT 角色（OpenAI）</label><div class="model-row"><input id="m_openai"><button class="pick" data-for="m_openai" data-src="openai">選擇</button></div>
+      <label>Claude 角色（Anthropic）</label><div class="model-row"><input id="m_anthropic"><button class="pick" data-for="m_anthropic" data-src="anthropic">選擇</button></div>
+      <label>OpenRouter：Gemini</label><div class="model-row"><input id="m_or_gemini"><button class="pick" data-for="m_or_gemini" data-src="openrouter">選擇</button></div>
+      <label>OpenRouter：ChatGPT</label><div class="model-row"><input id="m_or_chatgpt"><button class="pick" data-for="m_or_chatgpt" data-src="openrouter">選擇</button></div>
+      <label>OpenRouter：Claude</label><div class="model-row"><input id="m_or_claude"><button class="pick" data-for="m_or_claude" data-src="openrouter">選擇</button></div>
     </div>
     <button class="wide-btn ghost" id="btnResetModels">模型恢復預設值</button>
-    <datalist id="dl_gemini"></datalist><datalist id="dl_openai"></datalist>
-    <datalist id="dl_anthropic"></datalist><datalist id="dl_openrouter"></datalist>
 
     <h3>備份與還原</h3>
     <p class="note">重裝 App 或換手機前先備份：設定、關於我、技能、歷史紀錄都會存進去。</p>

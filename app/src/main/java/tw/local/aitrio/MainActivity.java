@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private String pendingShare = null;
     private String pendingAction = null;
     private String pendingExport = null;
-    private static final int REQ_EXPORT = 21, REQ_IMPORT = 22;
+    private static final int REQ_EXPORT = 21, REQ_IMPORT = 22, REQ_FILES = 23;
     static final String EXTRA_ACTION = "tw.local.aitrio.ACTION";
     private boolean pageReady = false;
 
@@ -164,6 +164,42 @@ public class MainActivity extends Activity {
                 }
                 final boolean fok = ok;
                 runOnUiThread(() -> Toast.makeText(this, fok ? "備份已儲存" : "儲存失敗，請換個位置再試", Toast.LENGTH_LONG).show());
+            });
+        } else if (req == REQ_FILES) {
+            if (res != RESULT_OK || data == null) return;
+            final java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) uris.add(data.getData());
+            pool.execute(() -> {
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (Uri u : uris) {
+                    if (arr.length() >= 5) break;
+                    JSONObject o = new JSONObject();
+                    try {
+                        String name = "檔案";
+                        try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                            if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+                        } catch (Exception ignored) {
+                        }
+                        o.put("name", name);
+                        try (InputStream in = getContentResolver().openInputStream(u)) {
+                            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                bo.write(buf, 0, n);
+                                if (bo.size() > 8 * 1024 * 1024) throw new Exception("檔案太大（超過 8MB）");
+                            }
+                            o.put("b64", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP));
+                        }
+                    } catch (Exception e) {
+                        try { o.put("err", e.getMessage() == null ? "讀不到這個檔案" : e.getMessage()); } catch (Exception ignored) { }
+                    }
+                    arr.put(o);
+                }
+                final String js = "window.onFilesPicked && window.onFilesPicked(" + arr + ")";
+                web.post(() -> web.evaluateJavascript(js, null));
             });
         } else if (req == REQ_IMPORT) {
             if (res != RESULT_OK || data == null || data.getData() == null) return;
@@ -431,6 +467,22 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     pendingExport = null;
                     Toast.makeText(MainActivity.this, "打不開存檔畫面，改用「複製備份」", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        /** 匯入檔案給 AI 參考（系統選檔畫面，不需要權限） */
+        @JavascriptInterface
+        public void pickFiles() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    startActivityForResult(i, REQ_FILES);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "打不開選檔畫面", Toast.LENGTH_SHORT).show();
                 }
             });
         }

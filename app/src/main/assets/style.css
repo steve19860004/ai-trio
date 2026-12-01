@@ -187,3 +187,22 @@ button { font: inherit; cursor: pointer; }
 .btn-grid .wide-btn.ghost { margin-top: 0; }
 
 .ext-only { display: none !important; }
+
+/* 模型選擇 */
+.model-row { display: flex; gap: 6px; }
+.model-row input { flex: 1; min-width: 0; }
+.model-row .pick { flex: none; border: 1px solid var(--line); background: #eef2ff; color: var(--navy); border-radius: 8px; padding: 0 10px; font-size: 13.5px; }
+.mp-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.mp-item { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 9px 10px; font-size: 14px; font-family: ui-monospace, monospace; }
+.mp-item.on { border-color: var(--accent); background: #eef2ff; font-weight: 700; }
+
+/* 匯入檔案 */
+.attach-btn { border: 1px solid var(--line); background: #f7f8fb; border-radius: 14px; width: 44px; height: 44px; font-size: 20px; flex: none; }
+.attach-btn.has { background: #eef2ff; border-color: #c9d3f5; }
+.file-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 6px; }
+.fchip { display: inline-flex; align-items: center; gap: 4px; background: #eef2ff; border: 1px solid #c9d3f5; border-radius: 16px; padding: 3px 4px 3px 10px; font-size: 13px; }
+.fchip small { color: var(--sub); }
+.fchip button { border: 0; background: rgba(20,24,36,.75); color: #fff; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; padding: 0; }
+.b-files { font-size: 13px; opacity: .9; border-bottom: 1px solid rgba(255,255,255,.3); padding-bottom: 4px; margin-bottom: 6px; }
+.chip.file-toggle { border: 0; }
+.chip.file-toggle.on { background: #e3ecff; color: var(--accent); }
