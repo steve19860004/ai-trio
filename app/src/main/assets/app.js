@@ -373,18 +373,26 @@ async function ask(q, opts = {}) {
 }
 
 /** 依設定自動用 API 跑能跑的工作 */
+/** 電腦版（Chrome 擴充功能）才有：自動把提示詞送進三家網頁、抓回答 */
+const WEB_AUTO = typeof N.autoSend === 'function';
 function autoRun(run) {
   if (run !== current) return;
+  const web = WEB_AUTO && cfg.webAuto !== false;
   for (const t of run.tasks) {
-    if (t.status !== 'idle' || t.answer || t.autoTried) continue;
+    if (t.status !== 'idle' || t.answer) continue;
     if (!earlierDone(run, t)) continue;
-    const a = apiFor(t.role); if (!a) continue;
-    const allowed = cfg.autoAll || (t.role === 'gemini' && a.provider === 'gemini' && cfg.autoGemini);
-    if (allowed) { t.autoTried = true; runTaskApi(run, t); }
+    const a = apiFor(t.role);
+    const allowed = a && (cfg.autoAll || (t.role === 'gemini' && a.provider === 'gemini' && cfg.autoGemini));
+    if (allowed && !t.autoTried) { t.autoTried = true; runTaskApi(run, t); continue; }
+    if (web && !t.webTried && !t.err) { t.webTried = true; sendTask(run, t, true); }
   }
-  if (run.mode === 'round' && cfg.autoAll && roundDone(run) && run.round.n < run.round.max && run.round.seats.every(x => apiFor(x.role))) { nextRound(run); return; }
-  if (run.mode === 'round' && run.round.n < run.round.max) return; // 還沒討論完，先不自動整合
-  if (cfg.autoAll && needsSynth(run) && !run.final && !run.synthBusy && run.tasks.every(t => t.answer) && apiFor(cfg.synth)) synthApi(run);
+  if (run.mode === 'round' && roundDone(run) && run.round.n < run.round.max) {
+    if (web || (cfg.autoAll && run.round.seats.every(x => apiFor(x.role)))) nextRound(run);
+    return;
+  }
+  if (!needsSynth(run) || run.final || run.synthBusy || !run.tasks.every(t => t.answer)) return;
+  if (cfg.autoAll && apiFor(cfg.synth)) synthApi(run);
+  else if (web && !run.synthSent) sendSynth(run);
 }
 async function runTaskApi(run, t) {
   t.status = 'running'; t.err = ''; renderRun(run);
@@ -396,9 +404,15 @@ async function runTaskApi(run, t) {
   }
   saveHistory(); renderRun(run); autoRun(run);
 }
-function sendTask(run, t) {
+function sendTask(run, t, quiet) {
   const r = ROLES[t.role], p = promptFor(run, t);
   if (!earlierDone(run, t)) toast('提醒：前面的步驟還沒全部回來，這次送出不會附上那些結果', 3500);
+  if (WEB_AUTO) {
+    t.status = 'sent'; t.via = r.name + ' 網頁'; t.err = ''; saveHistory(); renderRun(run);
+    N.autoSend({ key: `${run.id}|${t.id}`, role: t.role, prompt: p });
+    if (!quiet) toast(`已自動送到 ${r.name} 網頁，回答好會自動放回來`, 3000);
+    return;
+  }
   const how = N.sendToApp(r.pkg, p, webUrl(t.role, p));
   lastClipHandled = p;
   t.status = 'sent'; t.via = r.name + ' App'; saveHistory(); renderRun(run);
@@ -414,6 +428,12 @@ function webUrl(role, p) {
 }
 function sendSynth(run) {
   const role = cfg.synth, r = ROLES[role], p = synthPrompt(run);
+  if (WEB_AUTO) {
+    run.synthSent = true; run.synthErr = ''; saveHistory(); renderRun(run);
+    N.autoSend({ key: `${run.id}|final`, role, prompt: p });
+    toast(`已自動送到 ${r.name} 網頁整合`, 3000);
+    return;
+  }
   const how = N.sendToApp(r.pkg, p, r.web);
   lastClipHandled = p; run.synthSent = true; saveHistory(); renderRun(run);
   toast(how === 'shared' ? `已送到 ${r.name}，回答後複製回來` : `已複製整合提示詞，在 ${r.name} 貼上送出`, 3500);
@@ -434,6 +454,25 @@ function setAnswer(run, targetId, text, quiet) {
   saveHistory(); renderRun(run); autoRun(run);
   if (!quiet) toast('已放入');
 }
+/** 擴充功能把網頁上的回答抓回來了 */
+window.onAutoAnswer = ({ key, text, err }) => {
+  const [rid, tid] = String(key || '').split('|');
+  const run = hist.find(h => h.id === rid); if (!run) return;
+  const t = tid === 'final' ? null : run.tasks.find(x => x.id === tid);
+  const name = ROLES[t ? t.role : cfg.synth].name;
+  if (err || !String(text || '').trim()) {
+    const msg = err || `${name} 沒有回答內容`;
+    if (t) { t.status = 'idle'; t.err = msg; } else { run.synthSent = false; run.synthErr = msg; }
+    saveHistory(); if (run === current) renderRun(run); toast(msg, 6000); return;
+  }
+  if (tid === 'final') { run.finalVia = name + ' 網頁（自動）'; }
+  if (run === current) setAnswer(run, tid, text, true);
+  else if (t) { t.answer = String(text).trim(); t.status = 'done'; t.err = ''; }
+  else run.final = String(text).trim();
+  if (t) t.via = name + ' 網頁（自動）';
+  saveHistory(); if (run === current) renderRun(run);
+  toast(`${ROLES[t ? t.role : cfg.synth].emoji} ${name} 回答好了`);
+};
 /** 目前在等誰的回答（第一個） */
 function waitingTargets(run) {
   if (!run) return [];
@@ -513,8 +552,9 @@ function taskCard(run, t, showStage) {
     ${waitPrev && !t.answer ? '<div class="hint">建議等前面的步驟回來再送，會自動附上它們的結果</div>' : ''}
     <details class="prompt" ${t.answer ? '' : 'open'}><summary>提示詞（可修改）</summary><textarea class="prompt-edit" rows="4">${esc(t.prompt)}</textarea></details>
     ${t.err ? `<div class="err">⚠ ${esc(t.err)}</div>` : ''}
+    ${WEB_AUTO && t.status === 'sent' && !t.answer ? `<div class="hint"><span class="spin"></span> ${r.name} 網頁回答中，好了會自動放回來</div>` : ''}
     <div class="btns">
-      <button class="btn primary act-send">送到 ${r.name} ↗</button>
+      <button class="btn primary act-send">${WEB_AUTO ? `🤖 ${t.status === 'sent' ? '重送' : '自動送到'} ${r.name}` : `送到 ${r.name} ↗`}</button>
       <button class="btn act-paste">📋 貼上回答</button>
       ${api ? `<button class="btn act-api" ${t.status === 'running' ? 'disabled' : ''}>API 自動</button>` : ''}
     </div>
@@ -529,10 +569,10 @@ function synthCard(run) {
   if (!run.final) {
     h += `<div class="hint">${got < all ? '還有工作沒回來，也可以先整合現有的。' : '全部回來了，可以整合了！'}</div>
       <div class="btns">
-        <button class="btn primary act-synth" ${got ? '' : 'disabled'}>交給 ${r.name} 整合 ↗</button>
+        <button class="btn primary act-synth" ${got ? '' : 'disabled'}>${WEB_AUTO ? '🤖 ' : ''}交給 ${r.name} 整合${WEB_AUTO ? '' : ' ↗'}</button>
         <button class="btn act-paste-final">📋 貼上整合結果</button>
         ${api ? `<button class="btn act-synth-api" ${got && !run.synthBusy ? '' : 'disabled'}>${run.synthBusy ? '整合中…' : 'API 整合'}</button>` : ''}
-      </div>${run.synthErr ? `<div class="err">⚠ ${esc(run.synthErr)}</div>` : ''}`;
+      </div>${run.synthErr ? `<div class="err">⚠ ${esc(run.synthErr)}</div>` : ''}${WEB_AUTO && run.synthSent ? `<div class="hint"><span class="spin"></span> ${r.name} 網頁整合中…</div>` : ''}`;
   } else {
     h += `<div class="answer final">${md(run.final)}</div>
       <div class="ans-foot"><span>來自 ${esc(run.finalVia || '')}</span><button class="text-btn act-copy-final">複製</button><button class="text-btn act-share-final">分享</button><button class="text-btn act-clear-final">重做</button></div>`;
@@ -605,6 +645,7 @@ function fillSettings() {
   for (const k in cfg.keys) $('#k_' + k).value = cfg.keys[k];
   for (const m of MODEL_IDS) $('#m_' + m).value = cfg.models[m];
   ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout', 'autoPut'].forEach(o => $('#o_' + o).checked = !!cfg[o]);
+  $('#o_webAuto').checked = cfg.webAuto !== false;
   $('#o_aboutMe').value = cfg.aboutMe || '';
   $('#o_gemLimit').value = cfg.gemLimit || 200;
   showGemUse();
@@ -616,6 +657,7 @@ function readSettings() {
   gemModels = null;
   for (const m of MODEL_IDS) cfg.models[m] = $('#m_' + m).value.trim() || DEFAULT_MODELS[m];
   ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout', 'autoPut'].forEach(o => cfg[o] = $('#o_' + o).checked);
+  cfg.webAuto = $('#o_webAuto').checked;
   cfg.aboutMe = $('#o_aboutMe').value.trim();
   cfg.gemLimit = Math.max(10, parseInt($('#o_gemLimit').value, 10) || 200);
   cfg.synth = $('#o_synth').value;

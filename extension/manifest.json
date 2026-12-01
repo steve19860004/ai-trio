@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "三 AI 協同",
+  "short_name": "三AI協同",
+  "version": "1.0.0",
+  "description": "問一次，自動分工給 Gemini、ChatGPT、Claude 網頁，回答自動抓回來；支援技能、圓桌討論、整合。",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_title": "開啟三 AI 協同", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting", "contextMenus", "clipboardRead", "clipboardWrite"],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://openrouter.ai/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

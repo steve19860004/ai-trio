@@ -1,0 +1,8 @@
+/* 電腦版：置中、寬一點 */
+html.ext { background: #e6eaf2; }
+html.ext body { max-width: 900px; margin: 0 auto; box-shadow: 0 0 24px rgba(20, 30, 60, .12); }
+html.ext .panel, html.ext .sheet { left: 50%; right: auto; width: 100%; max-width: 900px; transform: translateX(-50%); }
+html.ext .ext-only { display: flex !important; }
+html.ext .android-only { display: none !important; }
+html.ext #feed::-webkit-scrollbar { width: 10px; }
+html.ext #feed::-webkit-scrollbar-thumb { background: #c5cbe0; border-radius: 5px; }

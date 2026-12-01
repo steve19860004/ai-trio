@@ -10,8 +10,8 @@ android {
         applicationId "tw.local.aitrio"
         minSdk 26
         targetSdk 35
-        versionCode 8
-        versionName "1.3.0"
+        versionCode 9
+        versionName "1.4.0"
     }
 
     // 簽署金鑰不放在 repo：由 GitHub Actions 從 Secrets 還原到 app/release.jks

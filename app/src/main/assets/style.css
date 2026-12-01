@@ -185,3 +185,5 @@ button { font: inherit; cursor: pointer; }
 .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .btn-grid .wide-btn { margin: 0; font-size: 13.5px; }
 .btn-grid .wide-btn.ghost { margin-top: 0; }
+
+.ext-only { display: none !important; }

@@ -1,0 +1,134 @@
+/* 三 AI 協同 — 在 ChatGPT／Claude／Gemini 網頁裡：貼上提示詞 → 送出 → 等回答完成 → 把回答文字傳回去
+ * 只在擴充功能要求時才注入，不會讀取或改動你其他的對話。
+ * 網站改版時通常只要改下面的選擇器。GPLv3
+ */
+(() => {
+  if (window.__aitrioContent) return;
+  window.__aitrioContent = true;
+
+  const SITES = {
+    'chatgpt.com': {
+      name: 'ChatGPT',
+      input: ['#prompt-textarea', 'div[contenteditable="true"]#prompt-textarea', 'form textarea'],
+      send: ['button[data-testid="send-button"]', '#composer-submit-button', 'button[aria-label*="Send"]', 'button[aria-label*="傳送"]', 'button[aria-label*="送出"]'],
+      stop: ['button[data-testid="stop-button"]', 'button[aria-label*="Stop"]', 'button[aria-label*="停止"]'],
+      msgs: ['[data-message-author-role="assistant"]'],
+      text: ['.markdown'],
+    },
+    'claude.ai': {
+      name: 'Claude',
+      input: ['div[contenteditable="true"].ProseMirror', 'fieldset div[contenteditable="true"]', 'div[contenteditable="true"]', 'textarea'],
+      send: ['button[aria-label="Send message"]', 'button[aria-label="Send Message"]', 'button[aria-label*="傳送"]', 'button[aria-label*="Send"]'],
+      stop: ['button[aria-label="Stop response"]', 'button[aria-label*="Stop"]', 'button[aria-label*="停止"]'],
+      msgs: ['[data-is-streaming]', '.font-claude-response', '.font-claude-message'],
+      streaming: '[data-is-streaming="true"]',
+      text: ['.font-claude-response', '.font-claude-message', '.standard-markdown', '.progressive-markdown'],
+    },
+    'gemini.google.com': {
+      name: 'Gemini',
+      input: ['rich-textarea .ql-editor', 'div.ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]'],
+      send: ['button.send-button:not(.stop)', 'button[aria-label*="傳送"]', 'button[aria-label*="Send"]', 'button[aria-label*="提交"]'],
+      stop: ['button.send-button.stop', 'button[aria-label*="停止"]', 'button[aria-label*="Stop"]'],
+      msgs: ['model-response'],
+      text: ['message-content', '.markdown'],
+    },
+  };
+  const S = SITES[location.hostname];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const visible = el => !!el && el.isConnected && (el.offsetParent !== null || el.getClientRects().length > 0);
+  const q = list => { for (const sel of list) { const all = [...document.querySelectorAll(sel)].filter(visible); if (all.length) return all[all.length - 1]; } return null; };
+  const qAll = list => { for (const sel of list) { const all = [...document.querySelectorAll(sel)]; if (all.length) return all; } return []; };
+  const enabled = b => b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+
+  async function waitFor(fn, ms, step = 300) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(step); }
+    return null;
+  }
+
+  function currentText(el) { return (el.value != null && el.tagName === 'TEXTAREA') ? el.value : el.innerText || ''; }
+
+  /** 把提示詞放進輸入框：先模擬「貼上」，不行再用輸入文字 */
+  async function fill(el, text) {
+    el.focus();
+    await sleep(100);
+    if (el.tagName === 'TEXTAREA') {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const probe = text.replace(/\s+/g, '').slice(0, 30);
+    const ok = () => currentText(el).replace(/\s+/g, '').includes(probe);
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (e) { /* 改用下面的方法 */ }
+    await sleep(300);
+    if (ok()) return;
+    document.execCommand('selectAll', false);
+    document.execCommand('insertText', false, text);
+    await sleep(300);
+    if (ok()) return;
+    el.innerText = text;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    await sleep(300);
+    if (!ok()) throw new Error(`沒辦法把提示詞放進 ${S.name} 的輸入框`);
+  }
+
+  function lastAnswer() {
+    const msgs = qAll(S.msgs);
+    const m = msgs[msgs.length - 1];
+    if (!m) return '';
+    let el = m;
+    for (const sel of S.text || []) { const inner = m.querySelectorAll(sel); if (inner.length) { el = inner[inner.length - 1]; break; } }
+    return (el.innerText || '')
+      .split('\n').filter(l => !/^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts)$/i.test(l.trim())).join('\n')
+      .replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const busy = () => !!q(S.stop) || (S.streaming && !!document.querySelector(S.streaming));
+
+  async function run(prompt, maxMs) {
+    if (!S) throw new Error('這個網站不支援');
+    const input = await waitFor(() => q(S.input), 25000);
+    if (!input) throw new Error(`找不到 ${S.name} 的輸入框：請先在那個分頁登入 ${S.name}，再按「重送」`);
+    const before = qAll(S.msgs).length;
+    await fill(input, prompt);
+    await sleep(500);
+    const btn = await waitFor(() => { const b = q(S.send); return enabled(b) ? b : null; }, 10000);
+    if (btn) btn.click();
+    else {
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }
+    // 等新的回答出現
+    const appeared = await waitFor(() => qAll(S.msgs).length > before || busy(), 60000, 500);
+    if (!appeared) throw new Error(`送出後 ${S.name} 沒有開始回答（可能被要求登入、驗證或超過用量），請切到那個分頁看看`);
+    // 等回答寫完：停止鈕消失、文字連續 3 秒沒變
+    const end = Date.now() + maxMs;
+    let last = '', same = 0;
+    while (Date.now() < end) {
+      await sleep(1000);
+      const t = lastAnswer();
+      if (t && t === last && !busy()) { if (++same >= 3) return t; } else same = 0;
+      last = t;
+    }
+    if (last) return last + '\n\n（⚠ 等太久，回答可能還沒寫完）';
+    throw new Error(`${S.name} 太久沒回答`);
+  }
+
+  chrome.runtime.onConnect.addListener(port => {
+    if (port.name !== 'aitrio') return;
+    port.onMessage.addListener(async msg => {
+      if (msg.type === 'ping') { port.postMessage({ type: 'pong' }); return; }
+      if (msg.type !== 'run') return;
+      try {
+        const text = await run(msg.prompt, msg.maxMs || 8 * 60 * 1000);
+        port.postMessage({ type: 'done', text });
+      } catch (e) {
+        port.postMessage({ type: 'done', err: e.message || String(e) });
+      }
+    });
+  });
+})();

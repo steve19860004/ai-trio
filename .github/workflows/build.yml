@@ -55,6 +55,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "ai-trio-v${{ steps.ver.outputs.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk AiTrio.apk
 
+      - name: Build Chrome extension
+        run: |
+          tools/build-extension.sh dist/ai-trio-chrome
+          cd dist && zip -qr ../ai-trio-chrome.zip ai-trio-chrome
+
       - uses: actions/upload-artifact@v4
         with:
           name: ai-trio-apk
@@ -68,7 +73,10 @@ jobs:
           files: |
             ai-trio-v*.apk
             AiTrio.apk
+            ai-trio-chrome.zip
           make_latest: true
           body: |
             下載下面的 `AiTrio.apk`（或 `ai-trio-v${{ steps.ver.outputs.name }}.apk`），在手機上直接安裝。
             免 Root、不需要任何特殊權限（只用網路）。
+
+            💻 電腦版（Chrome 擴充功能）：下載 `ai-trio-chrome.zip` → 解壓縮 → Chrome 網址列輸入 chrome://extensions → 右上開「開發人員模式」→「載入未封裝項目」→ 選解壓出來的 ai-trio-chrome 資料夾。
