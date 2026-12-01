@@ -52,7 +52,17 @@ const AutoDriver = (() => {
     throw new Error('連不上那個分頁，請重新整理它再按「重送」');
   }
 
+  /** 先在背景跑；找不到輸入框時，把那家分頁切到前面再試一次（有些網站在背景分頁不會畫出輸入框） */
   async function runJob(job) {
+    try { return await runOnce(job); }
+    catch (e) {
+      if (job.focus || !/找不到 .* 的輸入框|沒有開始回答/.test(e.message || '')) throw e;
+      const me = await chrome.tabs.getCurrent();
+      try { return await runOnce(Object.assign({}, job, { focus: true })); }
+      finally { if (me) chrome.tabs.update(me.id, { active: true }).catch(() => {}); }
+    }
+  }
+  async function runOnce(job) {
     const site = SITES[job.role];
     if (!site) throw new Error('不支援的 AI');
     const tab = await getTab(job.role);

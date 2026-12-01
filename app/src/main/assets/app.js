@@ -539,12 +539,17 @@ function isOwnPrompt(text) {
   if (text === lastClipHandled) return true;
   return current.tasks.some(t => text === promptFor(current, t)) || text === synthPrompt(current);
 }
+/** 一整串沒有空白的英數（API Key、登入代碼、驗證碼）或單一網址 → 不是回答 */
+function looksLikeCode(t) {
+  return /^[A-Za-z0-9._\-+/=:]{12,}$/.test(t) || /^https?:\/\/\S+$/.test(t) || /^\d{4,8}$/.test(t);
+}
 window.onAppFocus = () => {
   if (!current) return;
   const targets = waitingTargets(current);
   if (!targets.some(t => t.sent)) return;          // 沒送出過就不讀剪貼簿（避免系統跳「已讀取剪貼簿」）
   const text = (N.readClipboard() || '').trim();
-  if (!text || text.length < 2 || text === lastClipHandled || isOwnPrompt(text) || /AITRIO-SKILL:/.test(text)) return;
+  if (!text || text.length < 2 || text === lastClipHandled || isOwnPrompt(text) || /AITRIO-SKILL:/.test(text) || /"app":\s*"ai-trio"/.test(text)) return;
+  if (looksLikeCode(text)) return; // 金鑰、驗證碼、網址這類不是 AI 的回答
   const sent = targets.filter(t => t.sent);
   if (cfg.autoPut && sent.length === 1) { // 只在等一個回答 → 直接放進去
     lastClipHandled = text; setAnswer(current, sent[0].id, text, true);

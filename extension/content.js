@@ -89,14 +89,45 @@
   }
   const busy = () => !!q(S.stop) || (S.streaming && !!document.querySelector(S.streaming));
 
-  async function run(prompt, maxMs) {
+  /** 網站改版時的備案：找畫面最下方、最大的可輸入區 */
+  function guessInput() {
+    const c = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
+      .filter(visible).filter(e => !e.closest('[aria-hidden="true"]') && !e.closest('nav'));
+    if (!c.length) return null;
+    c.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom || (b.offsetWidth * b.offsetHeight) - (a.offsetWidth * a.offsetHeight));
+    return c[0];
+  }
+  /** 找送出鈕的備案：輸入框附近、名稱像「送出」的按鈕 */
+  function guessSend(input) {
+    let box = input;
+    for (let i = 0; i < 7 && box; i++, box = box.parentElement) {
+      const btns = [...box.querySelectorAll('button')].filter(b => visible(b) && enabled(b));
+      const hit = btns.find(b => /send|submit|傳送|送出|提交|發送/i.test((b.getAttribute('aria-label') || '') + (b.getAttribute('data-testid') || '') + (b.title || '')));
+      if (hit) return hit;
+      if (box.tagName === 'FORM' && btns.length) return btns[btns.length - 1];
+    }
+    return null;
+  }
+  function loginShown() {
+    return [...document.querySelectorAll('a, button')].filter(visible).some(b => /^(登入|登錄|log ?in|sign ?in|免費註冊|sign up)$/i.test((b.innerText || '').trim()));
+  }
+  function diag() {
+    const n = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible).length;
+    return `（網址 ${location.pathname}，標題「${document.title.slice(0, 30)}」，可輸入區 ${n} 個，分頁${document.hidden ? '在背景' : '在前景'}）`;
+  }
+
+  async function run(prompt, maxMs, onSent) {
     if (!S) throw new Error('這個網站不支援');
-    const input = await waitFor(() => q(S.input), 25000);
-    if (!input) throw new Error(`找不到 ${S.name} 的輸入框：請先在那個分頁登入 ${S.name}，再按「重送」`);
+    let input = await waitFor(() => q(S.input), 20000);
+    if (!input) input = guessInput();
+    if (!input) {
+      if (loginShown()) throw new Error(`${S.name} 還沒登入：請在那個分頁登入 ${S.name}，再按「重送」`);
+      throw new Error(`找不到 ${S.name} 的輸入框 ${diag()}`);
+    }
     const before = qAll(S.msgs).length;
     await fill(input, prompt);
     await sleep(500);
-    const btn = await waitFor(() => { const b = q(S.send); return enabled(b) ? b : null; }, 10000);
+    const btn = await waitFor(() => { const b = q(S.send) || guessSend(input); return enabled(b) ? b : null; }, 10000);
     if (btn) btn.click();
     else {
       input.focus();
@@ -105,6 +136,7 @@
     // 等新的回答出現
     const appeared = await waitFor(() => qAll(S.msgs).length > before || busy(), 60000, 500);
     if (!appeared) throw new Error(`送出後 ${S.name} 沒有開始回答（可能被要求登入、驗證或超過用量），請切到那個分頁看看`);
+    if (onSent) onSent();
     // 等回答寫完：停止鈕消失、文字連續 3 秒沒變
     const end = Date.now() + maxMs;
     let last = '', same = 0;
@@ -124,7 +156,7 @@
       if (msg.type === 'ping') { port.postMessage({ type: 'pong' }); return; }
       if (msg.type !== 'run') return;
       try {
-        const text = await run(msg.prompt, msg.maxMs || 8 * 60 * 1000);
+        const text = await run(msg.prompt, msg.maxMs || 8 * 60 * 1000, () => port.postMessage({ type: 'sent' }));
         port.postMessage({ type: 'done', text });
       } catch (e) {
         port.postMessage({ type: 'done', err: e.message || String(e) });
