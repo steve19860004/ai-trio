@@ -77,15 +77,25 @@
     if (!ok()) throw new Error(`沒辦法把提示詞放進 ${S.name} 的輸入框`);
   }
 
+  /** 最後一則回答：文字＋回答裡生成的圖片數 */
   function lastAnswer() {
     const msgs = qAll(S.msgs);
     const m = msgs[msgs.length - 1];
-    if (!m) return '';
+    if (!m) return { text: '', imgs: 0 };
     let el = m;
     for (const sel of S.text || []) { const inner = m.querySelectorAll(sel); if (inner.length) { el = inner[inner.length - 1]; break; } }
-    return (el.innerText || '')
-      .split('\n').filter(l => !/^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts)$/i.test(l.trim())).join('\n')
+    const text = (el.innerText || '')
+      .split('\n').filter(l => !/^(Copy code|複製程式碼|複製|Copy|顯示草稿|Show drafts|編輯|Edit|下載|Download|分享|Share)$/i.test(l.trim())).join('\n')
       .replace(/\n{3,}/g, '\n\n').trim();
+    // 生成的圖片通常放在回答的外層容器裡，往上找一層一起看
+    const scope = m.closest('article, [data-testid^="conversation-turn"], model-response') || m;
+    const imgs = [...scope.querySelectorAll('img')].filter(i => visible(i) && (i.naturalWidth || i.width) >= 120 && (i.naturalHeight || i.height) >= 120).length;
+    return { text, imgs };
+  }
+  function answerText(a) {
+    if (!a.imgs) return a.text;
+    const note = `（${S.name} 這則回答生成了 ${a.imgs} 張圖片，圖片沒辦法帶過來，請到 ${S.name} 網頁查看或下載）`;
+    return a.text ? `${a.text}\n\n${note}` : note;
   }
   const busy = () => !!q(S.stop) || (S.streaming && !!document.querySelector(S.streaming));
 
@@ -139,11 +149,13 @@
     if (onSent) onSent();
     // 等回答寫完：停止鈕消失、文字連續 3 秒沒變
     const end = Date.now() + maxMs;
-    let last = '', same = 0;
+    let last = '', same = 0, idle = 0;
     while (Date.now() < end) {
       await sleep(1000);
-      const t = lastAnswer();
-      if (t && t === last && !busy()) { if (++same >= 3) return t; } else same = 0;
+      const a = lastAnswer(), t = answerText(a), b = busy();
+      if (t && t === last && !b) { if (++same >= (a.imgs ? 5 : 3)) return t; } else same = 0;
+      // 停止鈕不見了、內容也 15 秒沒動（例如只有圖片或特殊卡片）→ 不要一直等
+      if (!b && t === last) { if (++idle >= 15) return t || `（${S.name} 的回答沒有文字內容，可能是圖片或特殊卡片，請到 ${S.name} 網頁查看）`; } else idle = 0;
       last = t;
     }
     if (last) return last + '\n\n（⚠ 等太久，回答可能還沒寫完）';

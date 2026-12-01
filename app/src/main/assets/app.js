@@ -426,6 +426,8 @@ async function ask(q, opts = {}) {
 /** 依設定自動用 API 跑能跑的工作 */
 /** 電腦版（Chrome 擴充功能）才有：自動把提示詞送進三家網頁、抓回答 */
 const WEB_AUTO = typeof N.autoSend === 'function';
+/** 電腦版接力時，請 AI 只用文字回答（圖片沒辦法接力給下一家） */
+const webTextOnly = () => cfg.webTextOnly === false ? '' : '\n\n（請只用文字回答，不要生成圖片。需要配圖的話，用文字描述建議的圖片內容即可。）';
 function autoRun(run) {
   if (run !== current) return;
   const web = WEB_AUTO && cfg.webAuto !== false;
@@ -460,7 +462,7 @@ function sendTask(run, t, quiet) {
   if (!earlierDone(run, t)) toast('提醒：前面的步驟還沒全部回來，這次送出不會附上那些結果', 3500);
   if (WEB_AUTO) {
     t.status = 'sent'; t.via = r.name + ' 網頁'; t.err = ''; saveHistory(); renderRun(run);
-    N.autoSend({ key: `${run.id}|${t.id}`, role: t.role, prompt: p });
+    N.autoSend({ key: `${run.id}|${t.id}`, role: t.role, prompt: p + webTextOnly() });
     if (!quiet) toast(`已自動送到 ${r.name} 網頁，回答好會自動放回來`, 3000);
     return;
   }
@@ -481,7 +483,7 @@ function sendSynth(run) {
   const role = cfg.synth, r = ROLES[role], p = synthPrompt(run);
   if (WEB_AUTO) {
     run.synthSent = true; run.synthErr = ''; saveHistory(); renderRun(run);
-    N.autoSend({ key: `${run.id}|final`, role, prompt: p });
+    N.autoSend({ key: `${run.id}|final`, role, prompt: p + webTextOnly() });
     toast(`已自動送到 ${r.name} 網頁整合`, 3000);
     return;
   }
@@ -704,6 +706,7 @@ function fillSettings() {
   for (const m of MODEL_IDS) $('#m_' + m).value = cfg.models[m];
   ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout', 'autoPut'].forEach(o => $('#o_' + o).checked = !!cfg[o]);
   $('#o_webAuto').checked = cfg.webAuto !== false;
+  $('#o_webTextOnly').checked = cfg.webTextOnly !== false;
   $('#o_aboutMe').value = cfg.aboutMe || '';
   $('#o_gemLimit').value = cfg.gemLimit || 200;
   showGemUse();
@@ -716,6 +719,7 @@ function readSettings() {
   for (const m of MODEL_IDS) cfg.models[m] = $('#m_' + m).value.trim() || DEFAULT_MODELS[m];
   ['autoGemini', 'saver', 'context', 'autoAll', 'useAbout', 'autoPut'].forEach(o => cfg[o] = $('#o_' + o).checked);
   cfg.webAuto = $('#o_webAuto').checked;
+  cfg.webTextOnly = $('#o_webTextOnly').checked;
   cfg.aboutMe = $('#o_aboutMe').value.trim();
   cfg.gemLimit = Math.max(10, parseInt($('#o_gemLimit').value, 10) || 200);
   cfg.synth = $('#o_synth').value;
