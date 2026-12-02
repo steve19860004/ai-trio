@@ -206,3 +206,19 @@ button { font: inherit; cursor: pointer; }
 .b-files { font-size: 13px; opacity: .9; border-bottom: 1px solid rgba(255,255,255,.3); padding-bottom: 4px; margin-bottom: 6px; }
 .chip.file-toggle { border: 0; }
 .chip.file-toggle.on { background: #e3ecff; color: var(--accent); }
+
+/* 總管模式 */
+.card.boss-card { border-color: #0f9d58; }
+.boss-log { margin: 4px 0 6px 18px; padding: 0; font-size: 14px; line-height: 1.6; }
+.boss-log li { margin: 2px 0; }
+/* 精靈 */
+.radio-row { display: flex; gap: 8px; align-items: flex-start; background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 6px 0; }
+.radio-row small { display: block; color: var(--sub); font-size: 12.5px; }
+.wz-more { margin: 10px 0; } .wz-more summary { font-weight: 600; cursor: pointer; }
+.key-hint .btn { margin-top: 8px; }
+/* 常駐資料 */
+.fchip.pin { background: #fff4cc; border-color: #f5b400; color: #8a6200; cursor: pointer; padding-right: 10px; font-weight: 600; }
+.fchip .pin-btn { background: transparent; color: inherit; width: auto; font-size: 12px; }
+.pin-item { display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+.pin-item label { flex: 1; margin: 0; color: var(--text); font-size: 14.5px; }
+.pin-item small { color: var(--sub); }

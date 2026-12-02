@@ -31,11 +31,12 @@
         <li>複製 AI 的回答，切回這裡 → 按「放入」</li>
         <li>全部回來後按「整合」，交給一家整理成最終答案</li>
         <li>重要問題選「圓桌討論」：三家各有立場，一輪一輪互相回應</li>
+        <li>想放手給 AI 自己處理就選「總管模式」：總管會檢查成果、不滿意就派人修正，解決了才回報</li>
       </ol>
       <b>技能</b>：輸入框上方的按鈕（📣 寫臉書貼文、❄️ 冷氣報價說明…）是寫好的流程，點一下填幾個欄位就開始，長按可以修改。做到一半要停，按「📝 交接摘要」存下來，之後用「↩ 接續進度」接著做。
 
     </div>
-    <div id="keyHint" class="key-hint hidden">建議到 ⚙ 設定填 Gemini 免費 API Key：指揮官會更聰明地拆工作，Gemini 的查資料工作也能自動跑完。<br>不填也能用（改用關鍵字快速分派）。</div>
+    <div id="keyHint" class="key-hint hidden">建議到 ⚙ 設定填 Gemini 免費 API Key：指揮官會更聰明地拆工作，Gemini 的查資料工作也能自動跑完。<br>不填也能用（改用關鍵字快速分派）。<br><button class="btn" id="btnWizardHint">🪄 一步一步帶我設定</button></div>
     <div class="examples">
       <div class="ex-title">試試看：</div>
       <button class="ex">幫我查今年冷氣汰舊換新補助的最新規定，再寫一篇給客人看的 FB 貼文</button>
@@ -57,6 +58,7 @@
     <button class="mode active" data-mode="auto">自動分工</button>
     <button class="mode" data-mode="panel">三家會診</button>
     <button class="mode" data-mode="round">圓桌討論</button>
+    <button class="mode" data-mode="boss">總管模式</button>
     <button class="mode" data-mode="gemini">只問 Gemini</button>
     <button class="mode" data-mode="chatgpt">只問 ChatGPT</button>
     <button class="mode" data-mode="claude">只問 Claude</button>
@@ -113,6 +115,7 @@
     <button class="text-btn" id="btnSave">儲存</button>
   </div>
   <div class="panel-body settings">
+    <button class="wide-btn" id="btnWizard">🪄 全自動設定精靈（一步一步帶你填 Key）</button>
     <h3>關於我</h3>
     <p class="note">寫一次就好。每次送給 Gemini／ChatGPT／Claude 的提示詞都會自動附上，三家 AI 一開始就知道你是誰、要什麼風格。</p>
     <div class="key-block">
@@ -182,6 +185,13 @@
       <label>OpenRouter：Claude</label><div class="model-row"><input id="m_or_claude"><button class="pick" data-for="m_or_claude" data-src="openrouter">選擇</button></div>
     </div>
     <button class="wide-btn ghost" id="btnResetModels">模型恢復預設值</button>
+
+    <h3>📌 常駐資料</h3>
+    <p class="note">店家資料、價目表、常用規範匯入一次，之後每題都自動附上，不用每次重新匯入。</p>
+    <button class="wide-btn ghost" id="btnPinned">管理常駐資料</button>
+
+    <h3>總管模式</h3>
+    <label class="select-row"><span>總管最多跑幾輪<small>每輪檢查一次成果，不滿意就派人修正</small></span><select id="o_bossMax"><option value="2">2 輪</option><option value="3">3 輪</option><option value="4">4 輪</option><option value="5">5 輪</option><option value="6">6 輪</option></select></label>
 
     <h3>備份與還原</h3>
     <p class="note">重裝 App 或換手機前先備份：設定、關於我、技能、歷史紀錄都會存進去。</p>
